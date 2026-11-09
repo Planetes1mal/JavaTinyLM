@@ -1,6 +1,9 @@
 # Build output
 target/
 
+# The model weights are 1.5 GB and GitHub refuses files over 100 MB; scripts/download-models.sh fetches them.
+models/Qwen3-0.6B/model.safetensors
+
 # OS and editor files
 .DS_Store
 .idea/
