@@ -14,8 +14,10 @@ import java.nio.file.Path;
 import java.text.Normalizer;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 /** Immutable, thread-safe tokenizer for the ByteLevel BPE pipelines of the supported checkpoints. */
 public final class Tokenizer {
@@ -26,6 +28,7 @@ public final class Tokenizer {
     private final List<Added> rawTokens;
     private final List<Added> normalizedTokens;
     private final Map<Integer, byte[]> tokenBytes;
+    private final Set<Integer> specialIds;
 
     private record Added(int id, String content, boolean normalized) { }
     private record Section(String text, Added token) { }
@@ -69,6 +72,7 @@ public final class Tokenizer {
         }
         var raw = new ArrayList<Added>();
         var normalized = new ArrayList<Added>();
+        var special = new HashSet<Integer>();
         for (var value : config.getArray("added_tokens").values()) {
             JsonObject token = value.asObject();
             for (String flag : List.of("single_word", "lstrip", "rstrip")) {
@@ -84,11 +88,13 @@ public final class Tokenizer {
                 throw new IllegalArgumentException("Unsupported added token: normalized=true content is not NFC: " + added.content());
             }
             bytes.put(added.id(), ByteAlphabet.decodeAdded(added.content()));
+            if (token.getBoolean("special")) special.add(added.id());
             (added.normalized() ? normalized : raw).add(added);
         }
         rawTokens = List.copyOf(raw);
         normalizedTokens = List.copyOf(normalized);
         tokenBytes = Map.copyOf(bytes);
+        specialIds = Set.copyOf(special);
         model = new BpeModel(definition, Map.copyOf(vocab));
     }
 
@@ -124,6 +130,16 @@ public final class Tokenizer {
                     for (int id : model.encode(piece.text())) ids.add(id);
                 }
             }
+        }
+        return ids.stream().mapToInt(Integer::intValue).toArray();
+    }
+
+    /** Encodes untrusted text without recognizing added tokens or producing any special token ID. */
+    public int[] encodeOrdinary(String text) {
+        validateText(text);
+        var ids = new ArrayList<Integer>();
+        for (var piece : preTokenizer.split(nfc ? nfc(text) : text)) {
+            for (int id : model.encode(piece.text(), specialIds)) ids.add(id);
         }
         return ids.stream().mapToInt(Integer::intValue).toArray();
     }
