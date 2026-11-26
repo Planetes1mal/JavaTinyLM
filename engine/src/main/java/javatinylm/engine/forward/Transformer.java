@@ -18,7 +18,10 @@ import javatinylm.engine.weights.ModelWeights;
  * The only differences between the two families come from {@link ModelConfig}: Qwen3 applies
  * QK-norm to each query and key head and has an explicit {@code head_dim}.
  *
- * <p>Each call evaluates the entire sequence. Keys and values live for one decoder layer.
+ * <p>Positions are processed one at a time inside each layer, which is exactly what decoding does.
+ * New tokens are appended after the positions already held by a {@link KeyValueCache}, and
+ * attention reads the keys and values of all earlier positions from it, so a decode step costs one
+ * position and a prompt is just several positions in one call.
  */
 public final class Transformer {
     private final ModelWeights weights;
@@ -58,11 +61,37 @@ public final class Transformer {
         return maxPositions;
     }
 
-    /** Returns next-token scores at every position of a complete sequence. */
+    /** A cache sized for {@code maxPositions} positions of this model. */
+    public KeyValueCache newCache(int maxPositions) {
+        return new KeyValueCache(config, maxPositions);
+    }
+
+    /**
+     * Runs a whole sequence from position 0 with a fresh cache and returns the logits of every
+     * position, {@code [tokens.length][vocab_size]}.
+     */
     public float[][] forward(int[] tokens, ForwardObserver observer) {
+        return forward(tokens, new KeyValueCache(config, tokens.length), observer);
+    }
+
+    /**
+     * Appends {@code tokens} after the {@code cache.length()} positions already in the cache and
+     * returns the logits of each new position, {@code [tokens.length][vocab_size]}. An optional
+     * observer receives the intermediate results of the new positions under the reference-data
+     * names.
+     */
+    public float[][] forward(int[] tokens, KeyValueCache cache, ForwardObserver observer) {
         int count = tokens.length;
-        if (count == 0 || count > maxPositions) {
-            throw new IllegalArgumentException("Sequence length must be in [1, " + maxPositions + "]");
+        if (count == 0) {
+            throw new IllegalArgumentException("At least one token is required");
+        }
+        int start = cache.length();
+        int end = start + count;
+        if (end > cache.maxPositions()) {
+            throw new IllegalStateException("Positions " + start + ".." + (end - 1) + " exceed the cache of " + cache.maxPositions());
+        }
+        if (end > maxPositions) {
+            throw new IllegalStateException("Positions " + start + ".." + (end - 1) + " exceed this model's limit of " + maxPositions);
         }
 
         // Embedding: one row of the embedding matrix per token.
@@ -72,12 +101,10 @@ public final class Transformer {
         }
         observe(observer, "embed", hidden);
 
-        // Causal attention only needs the rows through the current position.
+        // Decoder blocks; each block updates the hidden state of every new position in order.
         for (int layer = 0; layer < config.numHiddenLayers(); layer++) {
-            float[][] keys = new float[count][];
-            float[][] values = new float[count][];
             for (int i = 0; i < count; i++) {
-                decoderBlock(layer, i, hidden[i], keys, values);
+                decoderBlock(layer, start + i, hidden[i], cache);
             }
             observe(observer, "layer_" + layer, hidden);
         }
@@ -108,7 +135,7 @@ public final class Transformer {
     }
 
     /** One decoder block at one position, updating {@code x} (the residual stream) in place. */
-    private void decoderBlock(int layer, int position, float[] x, float[][] keys, float[][] values) {
+    private void decoderBlock(int layer, int position, float[] x, KeyValueCache cache) {
         LayerWeights w = weights.layer(layer);
         int hiddenSize = config.hiddenSize();
         int headDim = config.headDim();
@@ -139,12 +166,16 @@ public final class Transformer {
             rope.rotate(k, kvHead * headDim, position);
         }
 
-        keys[position] = k;
-        values[position] = v;
+        // The rotated key and the value of this position join the cache before attention reads it.
+        for (int kvHead = 0; kvHead < kvHeads; kvHead++) {
+            cache.store(layer, kvHead, position, k, kvHead * headDim, v, kvHead * headDim);
+        }
+
+        // Causal scaled dot-product attention over positions 0..position, one head at a time.
         float[] attention = new float[heads * headDim];
         int headsPerKvHead = heads / kvHeads;
         for (int head = 0; head < heads; head++) {
-            attendOneHead(position, head, head / headsPerKvHead, q, keys, values, attention);
+            attendOneHead(layer, position, head, head / headsPerKvHead, q, cache, attention);
         }
 
         float[] projected = new float[hiddenSize];
@@ -185,21 +216,21 @@ public final class Transformer {
      * {@code 1/sqrt(head_dim)}, softmax, then the weighted sum of the values. Later positions are
      * never visited, which is the causal mask.
      */
-    private void attendOneHead(int position, int head, int kvHead, float[] q,
-                               float[][] keys, float[][] values, float[] out) {
+    private void attendOneHead(int layer, int position, int head, int kvHead, float[] q, KeyValueCache cache, float[] out) {
         int headDim = config.headDim();
-        int offset = kvHead * headDim;
+        float[] keys = cache.keys(layer, kvHead);
+        float[] values = cache.values(layer, kvHead);
         int visible = position + 1;
         float[] scores = new float[visible];
         for (int j = 0; j < visible; j++) {
-            scores[j] = Kernels.dot(q, head * headDim, keys[j], offset, headDim) * attentionScale;
+            scores[j] = Kernels.dot(q, head * headDim, keys, j * headDim, headDim) * attentionScale;
         }
         Kernels.softmaxInPlace(scores, visible);
         int base = head * headDim;
         for (int j = 0; j < visible; j++) {
             float weight = scores[j];
             for (int d = 0; d < headDim; d++) {
-                out[base + d] += weight * values[j][offset + d];
+                out[base + d] += weight * values[j * headDim + d];
             }
         }
     }
