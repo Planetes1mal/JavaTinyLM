@@ -42,6 +42,7 @@ import java.util.*;
 import javatinylm.engine.tokenizer.*;
 import javatinylm.engine.weights.*;
 import javatinylm.engine.model.*;
+import javatinylm.engine.concurrent.WorkerPool;
 import javatinylm.engine.forward.*;
 import javatinylm.engine.sampling.*;
 
@@ -50,8 +51,8 @@ var tokenizer = Tokenizer.load(dir.resolve("tokenizer.json"));
 var prompt = List.of(new ChatTemplate.Message("user", "What is the capital of France?"));
 var ids = ChatTemplate.load(dir).encode(tokenizer, prompt, true);
 var stop = GenerationConfig.load(dir.resolve("generation_config.json")).eosTokenIds();
-try (var weights = ModelWeights.load(dir)) {
-    var session = new InferenceSession(new Transformer(weights, 128), 128);
+try (var weights = ModelWeights.load(dir); var pool = new WorkerPool(4)) {
+    var session = new InferenceSession(new Transformer(weights, pool, 128), 128);
     var sampler = new GreedySampler();
     var logits = session.feed(ids);
     var answer = new ArrayList<Integer>();

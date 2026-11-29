@@ -1,10 +1,12 @@
 package javatinylm.engine.forward;
 
+import javatinylm.engine.concurrent.WorkerPool;
 import javatinylm.engine.kernels.Kernels;
 import javatinylm.engine.kernels.RotaryEmbedding;
 import javatinylm.engine.model.ModelConfig;
 import javatinylm.engine.weights.LayerWeights;
 import javatinylm.engine.weights.ModelWeights;
+import javatinylm.engine.weights.WeightMatrix;
 
 /**
  * The decoder-only Transformer forward pass for Llama and Qwen3, in scalar FP32.
@@ -26,18 +28,21 @@ import javatinylm.engine.weights.ModelWeights;
 public final class Transformer {
     private final ModelWeights weights;
     private final ModelConfig config;
+    private final WorkerPool pool;
     private final int maxPositions;
     private final RotaryEmbedding rope;
     private final float epsilon;
     private final float attentionScale;
+    private ForwardProfile profile;
 
     /**
      * @param maxPositions the largest sequence length this instance will see; the RoPE tables are
      *                     built for it once. Must not exceed {@code max_position_embeddings}.
      */
-    public Transformer(ModelWeights weights, int maxPositions) {
+    public Transformer(ModelWeights weights, WorkerPool pool, int maxPositions) {
         this.weights = weights;
         this.config = weights.config();
+        this.pool = pool;
         if (maxPositions < 1 || maxPositions > config.maxPositionEmbeddings()) {
             throw new IllegalArgumentException("maxPositions must be in [1, " + config.maxPositionEmbeddings() + "], got " + maxPositions);
         }
@@ -49,8 +54,8 @@ public final class Transformer {
     }
 
     /** Uses the model's own {@code max_position_embeddings} as the position limit. */
-    public Transformer(ModelWeights weights) {
-        this(weights, weights.config().maxPositionEmbeddings());
+    public Transformer(ModelWeights weights, WorkerPool pool) {
+        this(weights, pool, weights.config().maxPositionEmbeddings());
     }
 
     public ModelConfig config() {
@@ -59,6 +64,11 @@ public final class Transformer {
 
     public int maxPositions() {
         return maxPositions;
+    }
+
+    /** Attaches a timing profile (or null to detach); for measurements only. */
+    public void setProfile(ForwardProfile profile) {
+        this.profile = profile;
     }
 
     /** A cache sized for {@code maxPositions} positions of this model. */
@@ -93,6 +103,7 @@ public final class Transformer {
         if (end > maxPositions) {
             throw new IllegalStateException("Positions " + start + ".." + (end - 1) + " exceed this model's limit of " + maxPositions);
         }
+        long started = profile == null ? 0 : System.nanoTime();
 
         // Embedding: one row of the embedding matrix per token.
         float[][] hidden = new float[count][];
@@ -117,9 +128,12 @@ public final class Transformer {
         observe(observer, "final_norm", normed);
         float[][] logits = new float[count][config.vocabSize()];
         for (int i = 0; i < count; i++) {
-            Kernels.matvec(weights.embedding(), normed[i], logits[i]);
+            matvec(weights.embedding(), normed[i], logits[i]);
         }
         observe(observer, "logits", logits);
+        if (profile != null) {
+            profile.addForward(System.nanoTime() - started, count);
+        }
         return logits;
     }
 
@@ -150,9 +164,9 @@ public final class Transformer {
         float[] q = new float[heads * headDim];
         float[] k = new float[kvHeads * headDim];
         float[] v = new float[kvHeads * headDim];
-        Kernels.matvec(w.q(), normed, q);
-        Kernels.matvec(w.k(), normed, k);
-        Kernels.matvec(w.v(), normed, v);
+        matvec(w.q(), normed, q);
+        matvec(w.k(), normed, k);
+        matvec(w.v(), normed, v);
 
         // Qwen3 QK-norm (Qwen3 report section 2.1): RMSNorm over each head's query and key, before RoPE.
         if (w.hasQkNorm()) {
@@ -171,15 +185,17 @@ public final class Transformer {
             cache.store(layer, kvHead, position, k, kvHead * headDim, v, kvHead * headDim);
         }
 
-        // Causal scaled dot-product attention over positions 0..position, one head at a time.
+        // Causal scaled dot-product attention over positions 0..position, one task per head.
         float[] attention = new float[heads * headDim];
         int headsPerKvHead = heads / kvHeads;
-        for (int head = 0; head < heads; head++) {
-            attendOneHead(layer, position, head, head / headsPerKvHead, q, cache, attention);
+        long started = profile == null ? 0 : System.nanoTime();
+        pool.run(heads, head -> attendOneHead(layer, position, head, head / headsPerKvHead, q, cache, attention));
+        if (profile != null) {
+            profile.addAttention(System.nanoTime() - started);
         }
 
         float[] projected = new float[hiddenSize];
-        Kernels.matvec(w.o(), attention, projected);
+        matvec(w.o(), attention, projected);
         for (int i = 0; i < hiddenSize; i++) {
             x[i] += projected[i];
         }
@@ -188,12 +204,12 @@ public final class Transformer {
         Kernels.rmsNorm(x, w.postAttentionNorm(), epsilon, normed);
         float[] gate = new float[config.intermediateSize()];
         float[] up = new float[config.intermediateSize()];
-        Kernels.matvec(w.gate(), normed, gate);
-        Kernels.matvec(w.up(), normed, up);
+        matvec(w.gate(), normed, gate);
+        matvec(w.up(), normed, up);
         for (int i = 0; i < gate.length; i++) {
             gate[i] = Kernels.silu(gate[i]) * up[i];
         }
-        Kernels.matvec(w.down(), gate, projected);
+        matvec(w.down(), gate, projected);
         for (int i = 0; i < hiddenSize; i++) {
             x[i] += projected[i];
         }
@@ -233,6 +249,17 @@ public final class Transformer {
                 out[base + d] += weight * values[j * headDim + d];
             }
         }
+    }
+
+    /** {@code y = W x} on the pool, timed when a profile is attached. */
+    private void matvec(WeightMatrix w, float[] x, float[] y) {
+        if (profile == null) {
+            Kernels.matvec(w, x, y, pool);
+            return;
+        }
+        long started = System.nanoTime();
+        Kernels.matvec(w, x, y, pool);
+        profile.addMatvec(System.nanoTime() - started);
     }
 
     private static void observe(ForwardObserver observer, String name, float[][] values) {

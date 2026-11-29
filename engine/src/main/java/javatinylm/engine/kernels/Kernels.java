@@ -1,5 +1,6 @@
 package javatinylm.engine.kernels;
 
+import javatinylm.engine.concurrent.WorkerPool;
 import javatinylm.engine.weights.WeightMatrix;
 import javatinylm.engine.weights.WeightVector;
 
@@ -15,15 +16,25 @@ public final class Kernels {
 
     /**
      * Matrix-vector product {@code y = W x} (PyTorch Linear without bias).
+     *
+     * <p>The output rows are cut into at most {@code pool.threads()} contiguous chunks, one task
+     * per chunk. A row is always accumulated by one thread, in column order (see
+     * {@link WeightMatrix#dot}), so the thread count changes only the chunk boundaries and never
+     * the arithmetic.
      */
-    public static void matvec(WeightMatrix w, float[] x, float[] y) {
+    public static void matvec(WeightMatrix w, float[] x, float[] y, WorkerPool pool) {
         int rows = w.rows();
         if (y.length != rows) {
             throw new IllegalArgumentException(w.name() + ": expected output of length " + rows + ", got " + y.length);
         }
-        for (int row = 0; row < rows; row++) {
-            y[row] = w.dot(row, x);
-        }
+        int chunks = Math.min(pool.threads(), rows);
+        pool.run(chunks, chunk -> {
+            int start = (int) ((long) rows * chunk / chunks);
+            int end = (int) ((long) rows * (chunk + 1) / chunks);
+            for (int row = start; row < end; row++) {
+                y[row] = w.dot(row, x);
+            }
+        });
     }
 
     /**
