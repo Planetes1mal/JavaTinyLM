@@ -60,4 +60,13 @@ curl -N http://127.0.0.1:8080/api/chat -H 'Content-Type: application/json' \
   -d '{"messages":[{"role":"user","content":"What is the capital of France?"}],"max_new_tokens":64}'
 ```
 
-The server processes one reply at a time. Each `token` event carries a token ID, its index and a text fragment. The final `done` event reports the stop reason and the number of generated tokens.
+- `POST /api/chat` takes `messages` (roles `system`, `user`, `assistant`), `max_new_tokens`
+  (1 to 1024, default 128), `temperature` (0 selects greedy decoding, the default) and `seed`. The
+  response is an event stream: `token` events carry one piece of text each, `stats` events the
+  timing and queue position, and a final `done` event the reason the answer ended (`eos`,
+  `max_new_tokens`, `context_full` or `cancelled`). The `X-Request-Id` header identifies the request.
+- `DELETE /api/chat/{requestId}` cancels a running request.
+- `GET /api/status` reports the model name, the active sessions and the queue length.
+
+The server runs up to 4 answers at the same time and queues up to 8 more; a request beyond that is
+refused with HTTP 429.

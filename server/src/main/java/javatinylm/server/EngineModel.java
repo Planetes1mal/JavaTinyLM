@@ -13,6 +13,7 @@ import javatinylm.engine.tokenizer.Tokenizer;
 import javatinylm.engine.weights.ModelWeights;
 import java.io.IOException;
 import java.util.Set;
+import java.util.function.Supplier;
 
 /** Weights, tokenizer and worker pool are shared; mutable generation state is per request. */
 final class EngineModel implements AutoCloseable {
@@ -22,9 +23,11 @@ final class EngineModel implements AutoCloseable {
     private final Tokenizer tokenizer;
     private final ChatTemplate template;
     private final Set<Integer> eos;
+    private final String name;
 
     EngineModel(ServerApplication.Settings settings) throws IOException {
         var path = settings.modelPath();
+        name = path.getFileName().toString();
         tokenizer = Tokenizer.load(path.resolve("tokenizer.json"));
         template = ChatTemplate.load(path);
         eos = Set.copyOf(GenerationConfig.load(path.resolve("generation_config.json")).eosTokenIds());
@@ -42,57 +45,45 @@ final class EngineModel implements AutoCloseable {
         }
     }
 
-    @FunctionalInterface
-    interface TokenSink {
-        void send(Integer tokenId, int index, String text) throws IOException;
-    }
+    String name() { return name; }
 
-    record Done(String reason, int generated_tokens) { }
-
-    int[] encode(ChatRequest request) {
+    Supplier<Generation> prepare(ChatRequest request) {
         int[] prompt = template.encode(tokenizer, request.messages(), true);
         if (prompt.length == 0 || prompt.length >= transformer.maxPositions())
             throw new IllegalArgumentException("prompt must leave at least one context position for an answer");
-        return prompt;
+        return () -> new Run(prompt, request);
     }
 
-    /** Runs one reply at a time on the shared model. */
-    synchronized Done generate(ChatRequest request, int[] prompt, TokenSink sink) throws IOException {
-        int limit = request.max_new_tokens();
-        var session = new InferenceSession(transformer, true,
-                Math.min(transformer.maxPositions(), prompt.length + limit));
-        var decoder = new StreamingDecoder(tokenizer);
-        Sampler sampler = request.temperature() == 0 ? new GreedySampler()
-                : new TemperatureSampler(request.temperature(), request.seed());
+    private final class Run implements Generation {
+        private InferenceSession session;
+        private final StreamingDecoder decoder = new StreamingDecoder(tokenizer);
+        private final Sampler sampler;
+        private final int[] prompt;
+        private final int limit;
+        private int fed, generated, previous;
 
-        for (int i = 0; i < prompt.length - 1; i++) {
-            session.step(prompt[i]);
+        Run(int[] prompt, ChatRequest request) {
+            this.prompt = prompt;
+            limit = request.max_new_tokens();
+            session = new InferenceSession(transformer, true,
+                    Math.min(transformer.maxPositions(), prompt.length + limit));
+            sampler = request.temperature() == 0 ? new GreedySampler()
+                    : new TemperatureSampler(request.temperature(), request.seed());
         }
-        int token = prompt[prompt.length - 1];
-        String reason;
-        int generated = 0;
-        while (true) {
-            token = sampler.next(session.step(token));
-            sink.send(token, generated++, decoder.push(token));
-            if (eos.contains(token)) {
-                reason = "eos";
-                break;
-            }
-            if (generated == limit) {
-                reason = "max_new_tokens";
-                break;
-            }
-            if (session.length() + 1 >= session.maxContext()) {
-                reason = "context_full";
-                break;
-            }
+
+        @Override public Step advance() {
+            float[] logits = session.step(fed < prompt.length ? prompt[fed++] : previous);
+            if (fed < prompt.length) return new Step(null, "", null);
+            previous = sampler.next(logits);
+            generated++;
+            String reason = eos.contains(previous) ? "eos" : generated >= limit ? "max_new_tokens"
+                    : session.length() + 1 >= session.maxContext() ? "context_full" : null;
+            return new Step(previous, decoder.push(previous), reason);
         }
-        String tail = decoder.finish();
-        if (!tail.isEmpty()) sink.send(null, generated, tail);
-        return new Done(reason, generated);
+        @Override public String finish() { return decoder.finish(); }
+        // Dropping the last strong session reference releases the cache for garbage collection.
+        @Override public void close() { session = null; }
     }
-
-
 
     @Override public void close() { pool.close(); weights.close(); }
 }

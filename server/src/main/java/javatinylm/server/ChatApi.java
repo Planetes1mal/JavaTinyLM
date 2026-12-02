@@ -2,59 +2,92 @@ package javatinylm.server;
 
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
+import org.springframework.context.annotation.Configuration;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.ExceptionHandler;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.servlet.AsyncHandlerInterceptor;
+import org.springframework.web.servlet.config.annotation.InterceptorRegistry;
+import org.springframework.web.servlet.config.annotation.WebMvcConfigurer;
+import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 import tools.jackson.core.JacksonException;
 import tools.jackson.databind.json.JsonMapper;
 import java.io.IOException;
-import java.nio.charset.StandardCharsets;
 import java.util.Map;
 
 @RestController
 final class ChatApi {
     private static final int MAX_BODY = 65_536;
+    private static final String REQUEST_ID = ChatApi.class.getName() + ".requestId";
     private final EngineModel model;
+    private final ChatScheduler scheduler;
     private final JsonMapper json;
 
-    ChatApi(EngineModel model, JsonMapper json) {
+    ChatApi(EngineModel model, ChatScheduler scheduler, JsonMapper json) {
         this.model = model;
+        this.scheduler = scheduler;
         this.json = json;
     }
 
-    record Token(Integer token_id, int index, String text) { }
-
     @PostMapping(value = "/api/chat", consumes = MediaType.APPLICATION_JSON_VALUE,
             produces = MediaType.TEXT_EVENT_STREAM_VALUE)
-    void chat(HttpServletRequest servletRequest, HttpServletResponse response) throws IOException {
+    ResponseEntity<SseEmitter> chat(HttpServletRequest servletRequest) throws IOException {
         byte[] body = servletRequest.getInputStream().readNBytes(MAX_BODY + 1);
         if (body.length > MAX_BODY) throw new IllegalArgumentException("JSON body exceeds 65536 bytes");
         ChatRequest request = json.readValue(body, ChatRequest.class);
         if (request == null) throw new IllegalArgumentException("JSON object is required");
-        int[] prompt = model.encode(request);
-
-        response.setContentType(MediaType.TEXT_EVENT_STREAM_VALUE);
-        response.setCharacterEncoding(StandardCharsets.UTF_8.name());
-        response.setHeader("Cache-Control", "no-cache");
-        var done = model.generate(request, prompt, (id, index, text) ->
-                send(response, "token", new Token(id, index, text)));
-        send(response, "done", done);
+        var factory = model.prepare(request);
+        SseEmitter emitter = new SseEmitter(300_000L);
+        String id = scheduler.submit(factory, new ChatScheduler.Sink() {
+            @Override public void send(String event, Object data) throws IOException {
+                try { emitter.send(SseEmitter.event().name(event).data(data, MediaType.APPLICATION_JSON)); }
+                catch (IllegalStateException exception) { throw new IOException("Stream already closed", exception); }
+            }
+            @Override public void complete() { emitter.complete(); }
+        });
+        emitter.onCompletion(() -> scheduler.cancel(id));
+        emitter.onTimeout(() -> scheduler.cancel(id));
+        emitter.onError(error -> scheduler.cancel(id));
+        servletRequest.setAttribute(REQUEST_ID, id);
+        return ResponseEntity.ok().header("X-Request-Id", id).header("Cache-Control", "no-cache")
+                .header("X-Accel-Buffering", "no").body(emitter);
     }
 
-    private void send(HttpServletResponse response, String event, Object data) throws IOException {
-        var stream = response.getOutputStream();
-        stream.write(("event:" + event + "\ndata:").getBytes(StandardCharsets.UTF_8));
-        stream.write(json.writeValueAsBytes(data));
-        stream.write('\n');
-        stream.write('\n');
-        stream.flush();
+    @GetMapping("/api/status") ChatScheduler.Status status() { return scheduler.status(); }
+
+    @DeleteMapping("/api/chat/{requestId}") ResponseEntity<Void> cancel(@PathVariable("requestId") String requestId) {
+        return ResponseEntity.status(scheduler.cancel(requestId) ? HttpStatus.NO_CONTENT : HttpStatus.NOT_FOUND).build();
     }
 
     @ExceptionHandler({IllegalArgumentException.class, JacksonException.class})
     ResponseEntity<Map<String, String>> invalid(RuntimeException exception) {
         String message = exception instanceof JacksonException ? "Invalid chat JSON or message fields" : exception.getMessage();
         return ResponseEntity.badRequest().contentType(MediaType.APPLICATION_JSON).body(Map.of("message", message));
+    }
+
+    @ExceptionHandler(ChatScheduler.QueueFull.class)
+    ResponseEntity<Map<String, String>> full() {
+        return ResponseEntity.status(HttpStatus.TOO_MANY_REQUESTS).contentType(MediaType.APPLICATION_JSON)
+                .body(Map.of("message", "The generation queue is full; retry after a request finishes"));
+    }
+
+    @Configuration
+    static class StreamingReady implements WebMvcConfigurer, AsyncHandlerInterceptor {
+        private final ChatScheduler scheduler;
+        StreamingReady(ChatScheduler scheduler) { this.scheduler = scheduler; }
+        @Override public void addInterceptors(InterceptorRegistry registry) {
+            registry.addInterceptor(this).addPathPatterns("/api/chat");
+        }
+        @Override public void afterConcurrentHandlingStarted(HttpServletRequest request,
+                HttpServletResponse response, Object handler) {
+            Object id = request.getAttribute(REQUEST_ID);
+            if (id instanceof String requestId) scheduler.ready(requestId);
+        }
     }
 }
