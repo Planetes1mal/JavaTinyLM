@@ -51,6 +51,14 @@ Press Ctrl+C to stop it. Options:
 - `JAVATINYLM_THREADS=8 scripts/run-server.sh` changes the number of worker threads (default 4).
 - `JAVATINYLM_MODEL_PATH=/path/to/Qwen3-0.6B scripts/run-server.sh` loads the same model from another folder.
 
+## Start the client
+
+```bash
+scripts/run-client.sh
+```
+
+Type a question and press Send. The chat window displays each reply as it arrives and includes the conversation history in the next request.
+
 ## Use the API directly
 
 The server speaks JSON over HTTP and streams answers as Server-Sent Events:

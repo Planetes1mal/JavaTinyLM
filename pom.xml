@@ -10,6 +10,7 @@
   <modules>
     <module>engine</module>
     <module>server</module>
+    <module>client</module>
   </modules>
   <properties>
     <maven.compiler.release>25</maven.compiler.release>
