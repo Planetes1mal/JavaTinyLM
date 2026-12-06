@@ -57,7 +57,13 @@ Press Ctrl+C to stop it. Options:
 scripts/run-client.sh
 ```
 
-Type a question and press Send. The chat window displays each reply as it arrives and includes the conversation history in the next request.
+A window titled "JavaTinyLM chat" opens. Type a question and press Send (or Cmd+Enter on macOS,
+Ctrl+Enter elsewhere); the answer appears word by word as the server generates it. Stop cancels the
+answer. The line under the buttons shows the time to the first token, the generation speed, the
+position in the server's queue and the number of tokens. The Server field at the top holds the
+server address; `JAVATINYLM_ENDPOINT=http://host:port scripts/run-client.sh` presets it.
+
+Start the script again in a second terminal to open a second client: the server serves both at once.
 
 ## Use the API directly
 

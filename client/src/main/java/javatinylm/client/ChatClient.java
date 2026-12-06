@@ -17,6 +17,10 @@ import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.List;
+import java.util.concurrent.CancellationException;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Consumer;
 
 /**
@@ -27,39 +31,106 @@ final class ChatClient {
     private final HttpClient http = HttpClient.newBuilder().version(HttpClient.Version.HTTP_1_1)
             .connectTimeout(Duration.ofSeconds(3)).build();
 
-    void start(List<Message> messages, int maxNewTokens, Consumer<ChatEvent> listener) {
-        var request = HttpRequest.newBuilder(URI.create("http://127.0.0.1:8080/api/chat"))
+    /** Starts one streamed request; throws IllegalArgumentException for an unusable endpoint. */
+    Call start(String endpoint, List<Message> messages, int maxNewTokens, Consumer<ChatEvent> listener) {
+        URI base = URI.create(endpoint.strip());
+        if (!("http".equals(base.getScheme()) || "https".equals(base.getScheme())) || base.getHost() == null) {
+            throw new IllegalArgumentException("Endpoint must look like http://127.0.0.1:8080");
+        }
+        HttpRequest request = HttpRequest.newBuilder(base.resolve("/api/chat"))
                 .header("Content-Type", "application/json").header("Accept", "text/event-stream")
                 .POST(HttpRequest.BodyPublishers.ofString(requestJson(messages, maxNewTokens))).build();
-        Thread.ofVirtual().name("sse-reader").start(() -> read(request, listener));
+        var call = new Call(base, http.sendAsync(request, HttpResponse.BodyHandlers.ofInputStream()), listener);
+        Thread.ofVirtual().name("sse-reader").start(call::read);
+        return call;
     }
 
-    private void read(HttpRequest request, Consumer<ChatEvent> listener) {
-        try {
-            var result = http.send(request, HttpResponse.BodyHandlers.ofInputStream());
-            try (var in = result.body()) {
+    /** One request in flight. Stop works both before and after the response headers arrive. */
+    final class Call {
+        private final URI base;
+        private final CompletableFuture<HttpResponse<InputStream>> response;
+        private final Consumer<ChatEvent> listener;
+        private final AtomicBoolean stopped = new AtomicBoolean();
+        private final AtomicBoolean cancelSent = new AtomicBoolean();
+        private volatile String requestId;
+        private volatile InputStream body;
+
+        private Call(URI base, CompletableFuture<HttpResponse<InputStream>> response, Consumer<ChatEvent> listener) {
+            this.base = base;
+            this.response = response;
+            this.listener = listener;
+        }
+
+        /**
+         * Before headers, aborts the exchange. After headers, sends DELETE and then closes the stream.
+         * The returned future completes when both are finished; it never fails.
+         */
+        CompletableFuture<Void> stop() {
+            if (!stopped.compareAndSet(false, true)) {
+                return CompletableFuture.completedFuture(null);
+            }
+            response.cancel(true);
+            return sendCancel().whenComplete((ignored, error) -> close(body));
+        }
+
+        private void read() {
+            HttpResponse<InputStream> result;
+            try {
+                result = response.get();
+            } catch (CancellationException | InterruptedException exception) {
+                return;
+            } catch (ExecutionException exception) {
+                emit(new ChatEvent.Failure(describe(exception.getCause())));
+                return;
+            }
+            try (InputStream in = result.body()) {
+                body = in;
                 if (result.statusCode() != 200) {
-                    listener.accept(new ChatEvent.Failure(rejection(result.statusCode(), in)));
+                    emit(new ChatEvent.Failure(rejection(result.statusCode(), in)));
                     return;
                 }
-                listener.accept(new ChatEvent.Started());
+                requestId = result.headers().firstValue("X-Request-Id").orElse(null);
+                if (stopped.get()) {
+                    // Stop raced with the headers and may not have seen the request ID.
+                    sendCancel().join();
+                    return;
+                }
+                emit(new ChatEvent.Started(requestId));
                 var reader = new BufferedReader(new InputStreamReader(in, StandardCharsets.UTF_8));
                 var parser = new SseParser();
                 for (String line; (line = reader.readLine()) != null; ) {
-                    var record = parser.line(line);
-                    var event = record == null ? null : ChatEvent.decode(record);
+                    SseParser.Record record = parser.line(line);
+                    ChatEvent event = record == null ? null : ChatEvent.decode(record);
                     if (event != null) {
-                        listener.accept(event);
-                        if (ChatEvent.terminal(event)) return;
+                        emit(event);
+                        if (ChatEvent.terminal(event)) {
+                            return;
+                        }
                     }
                 }
-                listener.accept(new ChatEvent.Failure("Response interrupted before completion"));
+                emit(new ChatEvent.Failure("Response interrupted: the server closed the stream before it finished"));
+            } catch (IOException exception) {
+                emit(new ChatEvent.Failure("Response interrupted: " + exception.getMessage()));
+            } catch (JsonException exception) {
+                emit(new ChatEvent.Failure("Malformed server event: " + exception.getMessage()));
+                sendCancel();
             }
-        } catch (IOException | JsonException exception) {
-            listener.accept(new ChatEvent.Failure(describe(exception)));
-        } catch (InterruptedException exception) {
-            Thread.currentThread().interrupt();
-            listener.accept(new ChatEvent.Failure("Request interrupted"));
+        }
+
+        private void emit(ChatEvent event) {
+            if (!stopped.get()) {
+                listener.accept(event);
+            }
+        }
+
+        private CompletableFuture<Void> sendCancel() {
+            String id = requestId;
+            if (id == null || !cancelSent.compareAndSet(false, true)) {
+                return CompletableFuture.completedFuture(null);
+            }
+            HttpRequest delete = HttpRequest.newBuilder(base.resolve("/api/chat/" + id))
+                    .timeout(Duration.ofSeconds(2)).DELETE().build();
+            return http.sendAsync(delete, HttpResponse.BodyHandlers.discarding()).handle((ignored, error) -> null);
         }
     }
 
@@ -92,7 +163,7 @@ final class ChatClient {
 
     private static String describe(Throwable cause) {
         if (cause instanceof ConnectException || cause instanceof HttpConnectTimeoutException) {
-            return "Server unavailable. Start it with scripts/run-server.sh.";
+            return "Server unavailable. Start it with scripts/run-server.sh and check the endpoint.";
         }
         return "Request failed: " + (cause.getMessage() == null ? cause.getClass().getSimpleName() : cause.getMessage());
     }
@@ -107,5 +178,15 @@ final class ChatClient {
             // A non-JSON body is shown as it is.
         }
         return "Server rejected the request (HTTP " + status + "): " + text.strip();
+    }
+
+    private static void close(InputStream in) {
+        if (in != null) {
+            try {
+                in.close();
+            } catch (IOException ignored) {
+                // Closing is best effort; the server also detects the disconnect on its next write.
+            }
+        }
     }
 }

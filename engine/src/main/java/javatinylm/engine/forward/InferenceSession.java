@@ -11,11 +11,6 @@ public final class InferenceSession {
     private final AtomicBoolean busy = new AtomicBoolean();
     private int length;
 
-    /** Opens a session with KV caching enabled. */
-    public InferenceSession(Transformer transformer, int maxContext) {
-        this(transformer, true, maxContext);
-    }
-
     /**
      * @param maxContext the largest number of positions this session may hold, including the
      *                   prompt; the cache, when enabled, is allocated for exactly this many
