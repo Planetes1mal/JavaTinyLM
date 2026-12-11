@@ -68,8 +68,7 @@ record ChatState(List<Message> history, Turn turn, long generation, ChatEvent.St
                     started.requestId()), new Notice("Waiting for the server…", false));
             case ChatEvent.Token token -> withTurn(append(token), notice);
             case ChatEvent.Stats next -> new ChatState(history, turn, generation, next, progress(next), unsent);
-            case ChatEvent.Done done -> end(new Notice("Done: %s, %d tokens".formatted(done.reason(),
-                    done.generatedTokens()), false));
+            case ChatEvent.Done done -> end(new Notice(doneText(done), false));
             case ChatEvent.ServerError error -> end(new Notice("Server error: " + error.message(), true));
             case ChatEvent.Failure failure -> end(new Notice(failure.message(), true));
         };
@@ -81,33 +80,50 @@ record ChatState(List<Message> history, Turn turn, long generation, ChatEvent.St
     }
 
     /**
-     * The conversation as display text. Assistant end markers are hidden but stay in the stored API text;
-     * user and system text is shown literally.
+     * One message as displayed. The role is the API role, or "pending" for a reply that has no text yet;
+     * live marks the request in flight.
      */
-    String transcript() {
-        var text = new StringBuilder();
+    record Shown(String role, String text, boolean live) { }
+
+    /**
+     * The conversation as display messages. Assistant end markers are hidden but stay in the stored API text;
+     * user and system text is shown literally. Until the first text arrives, the reply in flight is a pending
+     * message that shows the current notice.
+     */
+    List<Shown> shown() {
+        var messages = new ArrayList<Shown>();
         for (Message message : history) {
             String content = message.content();
-            appendMessage(text, message.role(),
-                    message.role().equals("assistant") ? visible(content, false) : content);
+            messages.add(new Shown(message.role(),
+                    message.role().equals("assistant") ? visible(content, false) : content, false));
         }
         if (turn != null) {
-            appendMessage(text, "user", turn.prompt());
-            appendMessage(text, "assistant", visible(turn.answer(), true));
+            messages.add(new Shown("user", turn.prompt(), true));
+            String answer = visible(turn.answer(), true);
+            messages.add(answer.isEmpty() ? new Shown("pending", notice.text(), true)
+                    : new Shown("assistant", answer, true));
         }
-        return text.toString();
+        return messages;
     }
 
-    /** First-token latency, rate, queue position, and generated tokens of the latest request. */
-    String statsLine() {
+    /** Display values of the latest request's statistics, one per stat tile. */
+    record StatsText(String firstToken, String rate, String queue, String tokens) { }
+
+    /** First-token latency, rate, queue position, and generated tokens; the queue shows "–" once a request ends. */
+    StatsText statsText() {
         if (stats == null) {
-            return "First token: –   Rate: –   Queue: –   Tokens: 0";
+            return new StatsText("–", "–", "–", "0");
         }
         String first = stats.firstTokenMs() == null ? "–"
                 : String.format(Locale.ROOT, "%.0f ms", stats.firstTokenMs());
-        String queue = stats.queuePosition() == 0 ? "active" : "#" + stats.queuePosition();
-        return String.format(Locale.ROOT, "First token: %s   Rate: %.1f tok/s   Queue: %s   Tokens: %d",
-                first, stats.tokensPerSecond(), queue, stats.generatedTokens());
+        String queue = !streaming() ? "–" : stats.queuePosition() == 0 ? "running" : "#" + stats.queuePosition();
+        return new StatsText(first, String.format(Locale.ROOT, "%.1f tok/s", stats.tokensPerSecond()), queue,
+                Integer.toString(stats.generatedTokens()));
+    }
+
+    /** True while the request in flight waits in the server's queue. */
+    boolean queued() {
+        return streaming() && stats != null && stats.queuePosition() > 0;
     }
 
     /**
@@ -138,6 +154,18 @@ record ChatState(List<Message> history, Turn turn, long generation, ChatEvent.St
         return new Turn(turn.prompt(), turn.answer() + token.text(), ids, turn.requestId());
     }
 
+    /** Plain-language end reason; the server's reason codes are eos, max_new_tokens, context_full, cancelled. */
+    private static String doneText(ChatEvent.Done done) {
+        String what = switch (done.reason()) {
+            case "eos" -> "Finished";
+            case "max_new_tokens" -> "Reached the token limit";
+            case "context_full" -> "Context window is full";
+            case "cancelled" -> "Cancelled";
+            default -> "Done (" + done.reason() + ")";
+        };
+        return what + " · " + done.generatedTokens() + " tokens";
+    }
+
     private Notice progress(ChatEvent.Stats next) {
         if (next.queuePosition() > 0) {
             return new Notice("Queued at position " + next.queuePosition(), false);
@@ -158,10 +186,5 @@ record ChatState(List<Message> history, Turn turn, long generation, ChatEvent.St
         next.add(new Message("user", turn.prompt()));
         next.add(new Message("assistant", turn.answer()));
         return new ChatState(next, null, generation, stats, last, null);
-    }
-
-    private static void appendMessage(StringBuilder text, String role, String content) {
-        text.append(role.equals("user") ? "You" : role.equals("assistant") ? "Assistant" : role)
-                .append(":\n").append(content).append("\n\n");
     }
 }

@@ -1,0 +1,143 @@
+/*
+ * Light theme for the chat window. Each pane sets -pane-accent (blue for the single window and
+ * Window A, pink for Window B); the header strip, title, Send button and user bubbles use it.
+ */
+.app {
+    -fx-font-family: "System";
+    -fx-font-size: 13px;
+    -fx-background-color: #F4F5F7;
+    -fx-focus-color: #2F6FEB;
+    -fx-faint-focus-color: transparent;
+}
+.accent-a { -pane-accent: #2F6FEB; }
+.accent-b { -pane-accent: #D6336C; }
+.pane { -fx-background-color: #F4F5F7; }
+.separator:vertical .line { -fx-border-color: #DDE1E7; -fx-border-width: 0 0 0 1; -fx-border-insets: 0; }
+.separator:vertical { -fx-padding: 0; }
+
+/* Header: accent strip, title, status badge, server field. */
+.header {
+    -fx-background-color: white;
+    -fx-border-color: -pane-accent transparent #E3E6EB transparent;
+    -fx-border-width: 3 0 1 0;
+    -fx-padding: 12 20 12 20;
+}
+.title { -fx-font-size: 16px; -fx-font-weight: bold; -fx-text-fill: -pane-accent; }
+.field-label { -fx-text-fill: #8A93A3; -fx-font-size: 11px; }
+.endpoint {
+    -fx-font-family: "Menlo"; -fx-font-size: 11px; -fx-padding: 4 8;
+    -fx-background-color: #E3E6EB, #F7F8FA; -fx-background-insets: 0, 1; -fx-background-radius: 6, 5;
+    -fx-text-fill: #4A5364;
+}
+.endpoint:focused { -fx-background-color: -fx-focus-color, white; -fx-background-insets: 0, 1.5; }
+.endpoint:disabled { -fx-opacity: 1; -fx-text-fill: #9AA3B2; }
+
+.badge {
+    -fx-background-radius: 999; -fx-padding: 5 13 5 11; -fx-graphic-text-gap: 8;
+    -fx-font-size: 13px; -fx-font-weight: bold;
+}
+.badge .dot { -fx-min-width: 9; -fx-min-height: 9; -fx-max-width: 9; -fx-max-height: 9; -fx-background-radius: 5; }
+.badge.phase-idle { -fx-background-color: #EEF0F3; -fx-text-fill: #4A5364; }
+.badge.phase-idle .dot { -fx-background-color: #9AA3B2; }
+.badge.phase-waiting { -fx-background-color: #EFEBFF; -fx-text-fill: #5B47C9; }
+.badge.phase-waiting .dot { -fx-background-color: #7C66F0; }
+.badge.phase-queued { -fx-background-color: #FFF3D6; -fx-text-fill: #8A5A00; }
+.badge.phase-queued .dot { -fx-background-color: #F0A500; }
+.badge.phase-generating { -fx-background-color: #E3F6EC; -fx-text-fill: #0F7A4D; }
+.badge.phase-generating .dot { -fx-background-color: #1DB36B; }
+.badge.phase-error { -fx-background-color: #FDECEC; -fx-text-fill: #B42318; }
+.badge.phase-error .dot { -fx-background-color: #E5484D; }
+
+/* Stat tiles. */
+.body { -fx-padding: 14 20 14 20; }
+.tile {
+    -fx-background-color: #E3E6EB, white; -fx-background-insets: 0, 1; -fx-background-radius: 10, 9;
+    -fx-padding: 8 12 9 12;
+}
+.tile-caption { -fx-font-size: 10px; -fx-font-weight: bold; -fx-text-fill: #8A93A3; }
+.tile-value { -fx-font-family: "Menlo"; -fx-font-size: 17px; -fx-font-weight: bold; -fx-text-fill: #1B2230; }
+.tile-value.hot { -fx-text-fill: #B87400; }
+
+/* Messages. */
+.message-scroll, .message-scroll > .viewport { -fx-background-color: transparent; -fx-background-insets: 0; -fx-padding: 0; }
+.messages { -fx-padding: 6 4 8 0; }
+.empty { -fx-text-fill: #9AA3B2; -fx-font-size: 14px; -fx-text-alignment: center; }
+.who { -fx-text-fill: #8A93A3; -fx-font-size: 11px; -fx-font-weight: bold; -fx-padding: 0 0 0 4; }
+
+.bubble { -fx-font-size: 14px; -fx-padding: 9 13; -fx-line-spacing: 2; }
+.bubble.user { -fx-background-color: -pane-accent; -fx-text-fill: white; -fx-background-radius: 14 14 4 14; }
+.bubble.assistant {
+    -fx-background-color: #E3E6EB, white; -fx-background-insets: 0, 1;
+    -fx-background-radius: 14 14 14 4, 13 13 13 3; -fx-text-fill: #1B2230;
+}
+.bubble.pending { -fx-background-radius: 14 14 14 4; }
+.bubble.pending.phase-waiting, .bubble.pending.phase-idle { -fx-background-color: #EFEBFF; -fx-text-fill: #5B47C9; }
+.bubble.pending.phase-queued { -fx-background-color: #FFF3D6; -fx-text-fill: #8A5A00; }
+.bubble.pending.phase-generating { -fx-background-color: #E3F6EC; -fx-text-fill: #0F7A4D; }
+.bubble.pending.phase-error { -fx-background-color: #FDECEC; -fx-text-fill: #B42318; }
+
+/* Copy button under a bubble: always shown under replies, on hover under your own messages. */
+.button.copy {
+    -fx-background-color: transparent; -fx-background-radius: 6; -fx-padding: 2 7 2 6;
+    -fx-text-fill: #8A93A3; -fx-font-size: 11px; -fx-font-weight: normal; -fx-graphic-text-gap: 5;
+}
+.button.copy .copy-icon { -fx-fill: #9AA3B2; -fx-scale-x: 0.8; -fx-scale-y: 0.8; }
+.button.copy:hover { -fx-background-color: #E9ECF1; -fx-text-fill: #1B2230; }
+.button.copy:hover .copy-icon { -fx-fill: #4A5364; }
+.user-row .button.copy { -fx-opacity: 0; }
+.user-row:hover .button.copy { -fx-opacity: 1; }
+
+/* Composer card. */
+.composer {
+    -fx-background-color: #DDE1E7, white; -fx-background-insets: 0, 1; -fx-background-radius: 12, 11;
+    -fx-padding: 8 10 8 10;
+}
+.composer:focus-within { -fx-background-color: -pane-accent, white; -fx-background-insets: 0, 1.5; }
+.composer-input, .composer-input:focused, .composer-input .content,
+.composer-input .scroll-pane, .composer-input .scroll-pane > .viewport {
+    -fx-background-color: transparent; -fx-background-insets: 0;
+}
+.composer-input { -fx-font-size: 14px; -fx-padding: 0; -fx-prompt-text-fill: #9AA3B2; -fx-text-fill: #1B2230; }
+.composer-input .content { -fx-padding: 2 4; }
+.hint { -fx-text-fill: #9AA3B2; -fx-font-size: 11px; -fx-padding: 0 0 0 4; }
+
+.button { -fx-background-radius: 8; -fx-padding: 6 16; -fx-font-weight: bold; -fx-cursor: hand; }
+.button.primary { -fx-background-color: -pane-accent; -fx-text-fill: white; }
+.button.primary:hover { -fx-background-color: derive(-pane-accent, -12%); }
+.button.secondary { -fx-background-color: #DDE1E7, white; -fx-background-insets: 0, 1; -fx-text-fill: #B42318; }
+.button.secondary:hover { -fx-background-color: #E5484D, #FFF5F5; }
+.button:disabled { -fx-opacity: 0.38; }
+
+.scroll-bar:vertical { -fx-background-color: transparent; -fx-pref-width: 10; }
+.scroll-bar .thumb { -fx-background-color: #C9CED6; -fx-background-radius: 5; -fx-background-insets: 2; }
+.scroll-bar .increment-button, .scroll-bar .decrement-button { -fx-padding: 0; -fx-opacity: 0; }
+.scroll-bar .track { -fx-background-color: transparent; }
+
+/* Markdown inside replies (MarkdownView). */
+.md-text { -fx-font-size: 14px; -fx-fill: #1B2230; }
+.md-bold { -fx-font-weight: bold; }
+/* macOS draws "System Italic" upright, so italic runs use a family that has a real italic face. */
+.md-italic { -fx-font-family: "Helvetica Neue"; -fx-font-style: italic; }
+.md-paragraph, .md-heading, .md-quote, .md-cell { -fx-line-spacing: 2; }
+.md-heading .md-text { -fx-font-weight: bold; }
+.md-h1 .md-text { -fx-font-size: 18px; }
+.md-h2 .md-text { -fx-font-size: 16px; }
+.md-h3 .md-text { -fx-font-size: 15px; }
+.md-marker { -fx-text-fill: #687285; -fx-font-size: 14px; }
+.md-quote {
+    -fx-border-color: transparent transparent transparent #D5DAE1; -fx-border-width: 0 0 0 3; -fx-padding: 0 0 0 10;
+}
+.md-quote .md-text { -fx-fill: #5B6475; }
+.md-rule { -fx-min-height: 1; -fx-max-height: 1; -fx-background-color: #E3E6EB; }
+.md-inline-code {
+    -fx-font-family: "Menlo"; -fx-font-size: 12.5px; -fx-text-fill: #A3245A;
+    -fx-background-color: #EEF0F4; -fx-background-radius: 4; -fx-padding: 0 4;
+}
+.md-code-block {
+    -fx-font-family: "Menlo"; -fx-font-size: 12.5px; -fx-text-fill: #1B2230; -fx-padding: 8 10;
+    -fx-background-color: #E3E6EB, #F5F6F8; -fx-background-insets: 0, 1; -fx-background-radius: 8, 7;
+}
+.md-table { -fx-border-color: #E3E6EB; -fx-border-width: 1 0 0 1; }
+.md-cell { -fx-padding: 4 10; -fx-border-color: #E3E6EB; -fx-border-width: 0 1 1 0; }
+.md-head { -fx-background-color: #F5F6F8; }
+.md-head .md-text { -fx-font-weight: bold; }

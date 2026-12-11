@@ -68,10 +68,12 @@ scripts/run-client.sh
 ```
 
 A window titled "JavaTinyLM chat" opens. Type a question and press Send (or Cmd+Enter on macOS,
-Ctrl+Enter elsewhere); the answer appears word by word as the server generates it. Stop cancels the
-answer. The line next to the buttons shows the time to the first token, the generation speed, the
-position in the server's queue and the number of tokens. The Server field at the top holds the
-server address; `JAVATINYLM_ENDPOINT=http://host:port scripts/run-client.sh` presets it.
+Ctrl+Enter elsewhere); the answer appears word by word as the server generates it, with its Markdown
+(bold, lists, code blocks, tables) rendered. Stop cancels the answer, and the Copy button under a
+message puts its text on the clipboard. The badge at the top right shows what the request is doing,
+and the four tiles under it show the time to the first token, the generation speed, the position in
+the server's queue and the number of tokens. The Server field at the top holds the server address;
+`JAVATINYLM_ENDPOINT=http://host:port scripts/run-client.sh` presets it.
 
 Start the script in a second terminal to open another chat window. The default server
 can generate both replies at once.
@@ -136,8 +138,8 @@ refused with HTTP 429.
 - **Topic.** Running a language model on the JVM and showing what it does while it answers.
 - **External libraries.** Spring Boot 4.1.2 (`spring-boot-starter-webmvc`) for the server and
   JavaFX 27.0.1 (`javafx-controls`) for the client. The engine itself uses only the JDK.
-- **Size.** About 3,800 non-empty lines of Java in three Maven modules: `engine` about 2,820,
-  `server` about 400 and `client` about 560.
+- **Size.** About 4,300 non-empty lines of Java in three Maven modules: `engine` about 2,820,
+  `server` about 400 and `client` about 1,100.
 
 ## Layout
 
@@ -168,7 +170,9 @@ JavaTinyLM/
 │       └── resources/application.properties
 ├── client/
 │   ├── pom.xml
-│   └── src/main/java/javatinylm/client/
+│   └── src/main/
+│       ├── java/javatinylm/client/
+│       └── resources/javatinylm/client/chat.css
 ├── models/
 │   └── Qwen3-0.6B/
 │       ├── LICENSE
