@@ -4,23 +4,12 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 
-/**
- * Immutable conversation state. Every action returns a new state, so the JavaFX thread only renders
- * snapshots. The generation number rejects late events from an earlier request.
- *
- * @param history committed turns, with the exact API text including any end marker
- * @param turn the request in flight, or null when idle
- * @param unsent the prompt of a request that ended without any answer, offered back to the input
- */
 record ChatState(List<Message> history, Turn turn, long generation, ChatEvent.Stats stats, Notice notice,
                  String unsent) {
-    /** The literal the model's end-of-turn token decodes to; the API keeps it in the answer text. */
     static final String END_MARKER = "<|im_end|>";
 
-    /** The request in flight: its prompt, the raw answer so far, and the sampled token IDs. */
     record Turn(String prompt, String answer, List<Integer> tokenIds, String requestId) { }
 
-    /** A status line for the user; errors are styled differently. */
     record Notice(String text, boolean error) { }
 
     ChatState {
@@ -35,7 +24,6 @@ record ChatState(List<Message> history, Turn turn, long generation, ChatEvent.St
         return turn != null;
     }
 
-    /** Starts a new request with a fresh generation number. */
     ChatState send(String prompt) {
         if (streaming()) {
             throw new IllegalStateException("A request is already running");
@@ -44,7 +32,6 @@ record ChatState(List<Message> history, Turn turn, long generation, ChatEvent.St
                 new Notice("Connecting…", false), null);
     }
 
-    /** The messages for the request in flight. The end marker is dropped because the template adds its own. */
     List<Message> requestMessages() {
         var messages = new ArrayList<Message>();
         for (Message message : history) {
@@ -58,7 +45,6 @@ record ChatState(List<Message> history, Turn turn, long generation, ChatEvent.St
         return messages;
     }
 
-    /** Applies one event if it belongs to the current request; otherwise returns this state unchanged. */
     ChatState apply(long eventGeneration, ChatEvent event) {
         if (turn == null || eventGeneration != generation) {
             return this;
@@ -74,22 +60,12 @@ record ChatState(List<Message> history, Turn turn, long generation, ChatEvent.St
         };
     }
 
-    /** Ends the request locally after the user presses Stop; later events are then ignored. */
     ChatState stop() {
         return streaming() ? end(new Notice("Stopped", false)) : this;
     }
 
-    /**
-     * One message as displayed. The role is the API role, or "pending" for a reply that has no text yet;
-     * live marks the request in flight.
-     */
     record Shown(String role, String text, boolean live) { }
 
-    /**
-     * The conversation as display messages. Assistant end markers are hidden but stay in the stored API text;
-     * user and system text is shown literally. Until the first text arrives, the reply in flight is a pending
-     * message that shows the current notice.
-     */
     List<Shown> shown() {
         var messages = new ArrayList<Shown>();
         for (Message message : history) {
@@ -106,10 +82,8 @@ record ChatState(List<Message> history, Turn turn, long generation, ChatEvent.St
         return messages;
     }
 
-    /** Display values of the latest request's statistics, one per stat tile. */
     record StatsText(String firstToken, String rate, String queue, String tokens) { }
 
-    /** First-token latency, rate, queue position, and generated tokens; the queue shows "–" once a request ends. */
     StatsText statsText() {
         if (stats == null) {
             return new StatsText("–", "–", "–", "0");
@@ -121,15 +95,10 @@ record ChatState(List<Message> history, Turn turn, long generation, ChatEvent.St
                 Integer.toString(stats.generatedTokens()));
     }
 
-    /** True while the request in flight waits in the server's queue. */
     boolean queued() {
         return streaming() && stats != null && stats.queuePosition() > 0;
     }
 
-    /**
-     * Hides a trailing end marker. While streaming, a trailing partial marker is held back too,
-     * because the marker can arrive split across token pieces.
-     */
     static String visible(String raw, boolean streaming) {
         if (raw.endsWith(END_MARKER)) {
             return raw.substring(0, raw.length() - END_MARKER.length());
@@ -154,7 +123,6 @@ record ChatState(List<Message> history, Turn turn, long generation, ChatEvent.St
         return new Turn(turn.prompt(), turn.answer() + token.text(), ids, turn.requestId());
     }
 
-    /** Plain-language end reason; the server's reason codes are eos, max_new_tokens, context_full, cancelled. */
     private static String doneText(ChatEvent.Done done) {
         String what = switch (done.reason()) {
             case "eos" -> "Finished";
@@ -177,7 +145,6 @@ record ChatState(List<Message> history, Turn turn, long generation, ChatEvent.St
         return new ChatState(history, next, generation, stats, nextNotice, unsent);
     }
 
-    /** Commits the turn if any answer text arrived; otherwise hands the prompt back for editing. */
     private ChatState end(Notice last) {
         if (turn.answer().isEmpty()) {
             return new ChatState(history, null, generation, stats, last, turn.prompt());

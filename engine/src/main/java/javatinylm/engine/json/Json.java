@@ -8,11 +8,9 @@ import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 
-/** RFC 8259 parsing with duplicate-key rejection and at most 512 nested containers. */
 public final class Json {
     private Json() { }
 
-    /** Parses a UTF-16 Java string using UTF-8 byte offsets; rejects raw unpaired surrogates. */
     public static JsonValue parse(String text) {
         CharBuffer input = CharBuffer.wrap(text);
         try {
@@ -28,7 +26,6 @@ public final class Json {
         }
     }
 
-    /** Parses strict UTF-8, rejecting malformed bytes, a leading BOM, and trailing content. */
     public static JsonValue parse(byte[] utf8) {
         ByteBuffer input = ByteBuffer.wrap(utf8);
         String text;
@@ -196,7 +193,6 @@ public final class Json {
                 unit = unit * 16 + hex;
                 position++;
             }
-            // Appending UTF-16 units preserves pairs and RFC 8259's isolated escaped units.
             return (char) unit;
         }
 

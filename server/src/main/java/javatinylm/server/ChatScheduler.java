@@ -9,7 +9,6 @@ import java.util.Map;
 import java.util.UUID;
 import java.util.function.Supplier;
 
-/** One owner advances every session. The admission lock never encloses engine work or I/O. */
 final class ChatScheduler implements AutoCloseable {
     interface Sink {
         void send(String event, Object data) throws IOException;
@@ -93,7 +92,6 @@ final class ChatScheduler implements AutoCloseable {
         reapCancelled();
     }
 
-    /** Package-visible for deterministic tests; production calls this only on the owner thread. */
     void tick() {
         reapCancelled();
         List<Job> round;
@@ -108,7 +106,6 @@ final class ChatScheduler implements AutoCloseable {
                 catch (IOException exception) { release(job); }
         }
         for (Job job : round) {
-            // A cancellation received during another session's forward is reaped before the next forward.
             reapCancelled();
             synchronized (lock) { if (!active.contains(job) || !job.ready) continue; }
             if (closing) break;
@@ -121,18 +118,16 @@ final class ChatScheduler implements AutoCloseable {
                     if (job.count == 0) job.firstToken = System.nanoTime();
                     job.sink.send("token", new Token(step.tokenId(), job.count++, step.text()));
                 }
-                // Also flush during prefill, so a transport failure can make cancellation observable.
                 sendStats(job, 0);
                 if (job.cancelled) finish(job, "cancelled");
                 else if (step.reason() != null) finish(job, step.reason());
             } catch (IOException exception) {
-                // The servlet container owns transport-error completion after a failed write.
                 release(job);
             } catch (RuntimeException exception) {
                 System.getLogger(getClass().getName()).log(System.Logger.Level.WARNING, "Generation failed", exception);
                 release(job);
                 try { job.sink.send("error", Map.of("message", "Generation failed")); job.sink.complete(); }
-                catch (IOException ignored) { /* The container completes failed transports. */ }
+                catch (IOException ignored) {}
             }
         }
         reapCancelled();
@@ -155,7 +150,6 @@ final class ChatScheduler implements AutoCloseable {
 
     private void finish(Job job, String reason) {
         String tail = job.generation == null ? "" : job.generation.finish();
-        // Release the cache and admit the next request before potentially blocking terminal writes.
         release(job);
         try {
             if (job.ready) {
@@ -163,7 +157,7 @@ final class ChatScheduler implements AutoCloseable {
                 job.sink.send("done", new Done(reason, job.count));
             }
             job.sink.complete();
-        } catch (IOException ignored) { /* The container completes failed transports. */ }
+        } catch (IOException ignored) {}
     }
 
     private void release(Job job) {
@@ -184,7 +178,6 @@ final class ChatScheduler implements AutoCloseable {
             lock.notifyAll();
         }
         if (worker == null) { reapCancelled(); return; }
-        // Do not close shared weights until the currently running forward and cache release finish.
         boolean interrupted = false;
         while (worker.isAlive()) {
             try { worker.join(); }

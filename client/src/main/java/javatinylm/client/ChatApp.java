@@ -30,10 +30,6 @@ import javafx.stage.Screen;
 import javafx.stage.Stage;
 import javafx.util.Duration;
 
-/**
- * The chat window. Only the JavaFX application thread touches controls and the state field;
- * background SSE events reach it through Platform.runLater. The look lives in chat.css.
- */
 public final class ChatApp extends Application {
     private static final int MAX_NEW_TOKENS = envInt("JAVATINYLM_MAX_NEW_TOKENS", 256, 1, 1024);
     private static final String SEND_HINT =
@@ -102,7 +98,6 @@ public final class ChatApp extends Application {
         single.focusInput();
     }
 
-    /** Closing the window cancels all running requests, waiting at most one second each for DELETE. */
     @Override
     public void stop() {
         for (ChatPane pane : panes) {
@@ -142,7 +137,6 @@ public final class ChatApp extends Application {
         }
     }
 
-    /** The request phase that colors the status badge and the pending bubble. */
     private static String phaseClass(ChatState state) {
         if (state.notice().error()) {
             return "phase-error";
@@ -162,10 +156,6 @@ public final class ChatApp extends Application {
         node.getStyleClass().add(phase);
     }
 
-    /**
-     * One independent chat client pane with its own HTTP/SSE session, state, and controls: a header with the
-     * server field and status badge, four stat tiles, the message bubbles, and the composer.
-     */
     private static final class ChatPane {
         private static final String COPY_ICON = "M5 1h7.5A1.5 1.5 0 0 1 14 2.5V10h-1.5V2.5H5z"
                 + "M3 4h6.5A1.5 1.5 0 0 1 11 5.5v7A1.5 1.5 0 0 1 9.5 14H3a1.5 1.5 0 0 1-1.5-1.5v-7A1.5 1.5 0 0 1 3 4z"
@@ -189,16 +179,10 @@ public final class ChatApp extends Application {
         private final VBox root;
         private ChatState state = ChatState.empty();
         private ChatClient.Call call;
-        /** True while the view sits at the bottom, so new text keeps it there; scrolling up turns it off. */
         private boolean followBottom = true;
         private boolean adjustingScroll;
-        /** The message height the scroll position was last settled for; other heights mean a layout change. */
         private double settledHeight;
 
-        /**
-         * One message on screen. The bubble is a Label for your messages and pending replies, and a VBox of
-         * rendered Markdown for replies; copy is null for a pending reply.
-         */
         private static final class Row {
             private final String role;
             private final Region bubble;
@@ -258,8 +242,6 @@ public final class ChatApp extends Application {
             scroll.setFitToWidth(true);
             scroll.setHbarPolicy(ScrollPane.ScrollBarPolicy.NEVER);
             scroll.getStyleClass().add("message-scroll");
-            // ScrollPane itself moves vvalue when the content grows, to keep the top line in place; only a
-            // change while the height is settled comes from the user.
             scroll.vvalueProperty().addListener((observable, before, after) -> {
                 if (!adjustingScroll && messages.getHeight() == settledHeight) {
                     followBottom = atBottom();
@@ -348,7 +330,6 @@ public final class ChatApp extends Application {
                 call.stop();
             }
             update(state.stop());
-            // The Stop button is disabled now; without this, focus would jump to the Server field.
             input.requestFocus();
         }
 
@@ -388,7 +369,6 @@ public final class ChatApp extends Application {
             endpoint.setDisable(state.streaming());
         }
 
-        /** Rebuilds the bubbles when the list of roles changes; otherwise only updates changed text. */
         private void renderMessages() {
             List<ChatState.Shown> shown = state.shown();
             boolean sameRoles = shown.size() == rows.size();
@@ -440,7 +420,6 @@ public final class ChatApp extends Application {
             }
 
             if (role.equals("user")) {
-                // Your own message: the copy button sits to the left and shows on hover.
                 var line = new HBox(6, row.copy, bubble);
                 line.setAlignment(Pos.BOTTOM_RIGHT);
                 line.getStyleClass().add("user-row");
@@ -463,7 +442,6 @@ public final class ChatApp extends Application {
                     || messages.getHeight() <= scroll.getViewportBounds().getHeight();
         }
 
-        /** Keeps the view at the bottom while it was there; otherwise ScrollPane keeps your place. */
         private void pinToBottom() {
             if (followBottom) {
                 adjustingScroll = true;
@@ -472,7 +450,6 @@ public final class ChatApp extends Application {
             }
         }
 
-        /** A small button under a bubble that puts the message's raw text, Markdown included, on the clipboard. */
         private static Button copyButton(Row row) {
             var icon = new SVGPath();
             icon.setContent(COPY_ICON);

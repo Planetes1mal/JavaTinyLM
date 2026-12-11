@@ -2,11 +2,6 @@ package javatinylm.engine.forward;
 
 import java.util.Locale;
 
-/**
- * Wall-clock split of forward passes into matrix-vector products, attention, and everything else
- * (norms, RoPE, SiLU, residual adds, allocation). Attached to a {@link Transformer} for
- * measurements only; the matvec share includes the pool synchronization of each product.
- */
 public final class ForwardProfile {
     private long matvecNanos;
     private long attentionNanos;
@@ -42,7 +37,6 @@ public final class ForwardProfile {
         return forwardNanos - matvecNanos - attentionNanos;
     }
 
-    /** Positions processed by the profiled forward calls. */
     public int positions() {
         return positions;
     }
@@ -54,7 +48,6 @@ public final class ForwardProfile {
         positions = 0;
     }
 
-    /** Percentages of the forward time, e.g. {@code matvec:91.2%/attention:3.1%/other:5.7%}. */
     public String split() {
         if (forwardNanos == 0) {
             return "matvec:-/attention:-/other:-";

@@ -5,7 +5,6 @@ import javatinylm.engine.safetensors.Tensor;
 
 import java.util.List;
 
-/** Shape and dtype checks shared by the weight views. */
 final class Shapes {
     private Shapes() { }
 

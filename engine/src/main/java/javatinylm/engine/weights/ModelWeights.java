@@ -78,19 +78,10 @@ public final class ModelWeights implements AutoCloseable {
                 && tensor.shape().equals(List.of((long) config.vocabSize(), (long) config.hiddenSize()));
     }
 
-    /**
-     * Requires the stored head to be BF16, then compares it with the embedding in 1 MiB steps. The
-     * head is read from the file through one small buffer instead of through the mapping, so its pages
-     * never become resident memory of this process and the peak RSS stays that of a checkpoint without
-     * the copy; the embedding side is the mapping, which the forward pass makes resident anyway.
-     * Memory use is constant and nothing is widened to FP32.
-     */
     private void requireTiedHeadEqualsEmbedding(Path path, Tensor head) throws IOException {
-        // Equal bytes are equal values only within one dtype, so the head must be BF16 like the embedding.
         Shapes.require(head, DType.BF16, List.of((long) embedding.rows(), (long) embedding.cols()));
         MemorySegment embeddingBytes = file.tensor("model.embed_tokens.weight").data();
         long position = 0;
-        // Tensors are stored back to back in file.tensors() order, so the head starts after the ones before it.
         for (Tensor tensor : file.tensors()) {
             if (tensor.name().equals(head.name())) {
                 break;
@@ -101,7 +92,6 @@ public final class ModelWeights implements AutoCloseable {
         try (FileChannel channel = FileChannel.open(path, StandardOpenOption.READ)) {
             ByteBuffer length = ByteBuffer.allocate(Long.BYTES).order(ByteOrder.LITTLE_ENDIAN);
             while (length.hasRemaining() && channel.read(length, length.position()) >= 0) {
-                // The 8-byte header length is the first thing in a safetensors file.
             }
             position += Long.BYTES + length.flip().getLong();
             long size = head.data().byteSize();
@@ -123,13 +113,11 @@ public final class ModelWeights implements AutoCloseable {
         }
     }
 
-    /** Loads {@code config.json} and {@code model.safetensors} from one model directory. */
     public static ModelWeights load(Path modelDirectory) throws IOException {
         ModelConfig config = ModelConfig.load(modelDirectory.resolve("config.json"));
         return open(config, modelDirectory.resolve("model.safetensors"));
     }
 
-    /** Maps a safetensors file and validates it against an already parsed config. */
     public static ModelWeights open(ModelConfig config, Path safetensors) throws IOException {
         SafetensorsFile file = SafetensorsFile.open(safetensors);
         try {
@@ -144,12 +132,10 @@ public final class ModelWeights implements AutoCloseable {
         return config;
     }
 
-    /** The token embedding matrix [vocab_size, hidden_size]; also the tied output projection. */
     public WeightMatrix embedding() {
         return embedding;
     }
 
-    /** The final RMSNorm gain applied after the last decoder block. */
     public WeightVector finalNorm() {
         return finalNorm;
     }
@@ -158,7 +144,6 @@ public final class ModelWeights implements AutoCloseable {
         return layers.get(index);
     }
 
-    /** The validated tensor names and shapes of the mapped file, in storage order; for diagnostics. */
     public Map<String, List<Long>> tensorShapes() {
         var shapes = new LinkedHashMap<String, List<Long>>();
         for (Tensor tensor : file.tensors()) {
@@ -185,7 +170,6 @@ public final class ModelWeights implements AutoCloseable {
         }
     }
 
-    /** Releases the mapping; weight views must not be used afterwards. */
     @Override
     public void close() {
         file.close();

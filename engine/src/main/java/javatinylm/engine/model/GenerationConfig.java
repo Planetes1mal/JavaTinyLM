@@ -13,19 +13,15 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 
-/** Beginning-of-sequence token and an ordered, immutable list of stop-token IDs. */
 public record GenerationConfig(int bosTokenId, List<Integer> eosTokenIds) {
-    /** Copies EOS IDs so callers cannot mutate the stop-token list. */
     public GenerationConfig {
         eosTokenIds = List.copyOf(eosTokenIds);
     }
 
-    /** Reads a local generation_config.json without loading model weights. */
     public static GenerationConfig load(Path path) throws IOException {
         return fromJson(Json.parse(Files.readAllBytes(path)).asObject());
     }
 
-    /** Accepts one EOS integer or a list of EOS integers; all token IDs must be nonnegative ints. */
     public static GenerationConfig fromJson(JsonObject config) {
         int bos = tokenId(config.get("bos_token_id"), "bos_token_id");
         JsonValue eos = config.get("eos_token_id");

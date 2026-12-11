@@ -5,9 +5,7 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Objects;
 
-/** An immutable JSON object whose members retain their insertion order. */
 public record JsonObject(Map<String, JsonValue> members, long byteOffset) implements JsonValue {
-    /** Copies the members so callers cannot mutate the parsed object. */
     public JsonObject {
         members = Collections.unmodifiableMap(new LinkedHashMap<>(members));
         members.forEach((key, value) -> {
@@ -16,7 +14,6 @@ public record JsonObject(Map<String, JsonValue> members, long byteOffset) implem
         });
     }
 
-    /** Returns a required member; a missing key reports the containing object's location. */
     public JsonValue get(String key) {
         JsonValue value = members.get(key);
         if (value == null) {
@@ -25,32 +22,26 @@ public record JsonObject(Map<String, JsonValue> members, long byteOffset) implem
         return value;
     }
 
-    /** Returns a required string member. */
     public String getString(String key) {
         return require(key, JsonString.class).value();
     }
 
-    /** Returns a required numeric member, retaining its original literal. */
     public JsonNumber getNumber(String key) {
         return require(key, JsonNumber.class);
     }
 
-    /** Returns a required object member. */
     public JsonObject getObject(String key) {
         return require(key, JsonObject.class);
     }
 
-    /** Returns a required array member. */
     public JsonArray getArray(String key) {
         return require(key, JsonArray.class);
     }
 
-    /** Returns a required boolean member. */
     public boolean getBoolean(String key) {
         return require(key, JsonBoolean.class).value();
     }
 
-    /** Returns a required exact long, identifying the key if conversion fails. */
     public long getLong(String key) {
         JsonNumber number = getNumber(key);
         try {
@@ -60,7 +51,6 @@ public record JsonObject(Map<String, JsonValue> members, long byteOffset) implem
         }
     }
 
-    /** Returns a required exact int, identifying the key if conversion fails. */
     public int getInt(String key) {
         JsonNumber number = getNumber(key);
         try {

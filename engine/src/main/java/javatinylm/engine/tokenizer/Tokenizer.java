@@ -19,7 +19,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
-/** Immutable, thread-safe tokenizer for the ByteLevel BPE pipelines of the supported checkpoints. */
 public final class Tokenizer {
     private static final byte[] NO_BYTES = new byte[0];
     private final boolean nfc;
@@ -35,7 +34,6 @@ public final class Tokenizer {
 
     private Tokenizer(JsonObject config) {
         nfc = normalizer(config.get("normalizer"));
-        // A ByteLevel post-processor only adjusts offsets, which this tokenizer does not report.
         JsonValue postProcessor = config.get("post_processor");
         if (!(postProcessor instanceof JsonNull) && !hasType(postProcessor, "ByteLevel")) {
             throw new IllegalArgumentException("Unsupported post_processor");
@@ -51,7 +49,6 @@ public final class Tokenizer {
         requireNull(definition, "dropout");
         requireNull(definition, "unk_token");
         for (String name : List.of("continuing_subword_prefix", "end_of_word_suffix")) {
-            // Qwen3 spells an absent affix as the empty string, Llama-style checkpoints as null; both mean no affix.
             JsonValue affix = definition.get(name);
             if (!(affix instanceof JsonNull) && !(affix instanceof JsonString text && text.value().isEmpty())) {
                 throw new IllegalArgumentException("Unsupported BPE " + name);
@@ -83,7 +80,6 @@ public final class Tokenizer {
             Added added = new Added(token.getInt("id"), token.getString("content"),
                     token.getBoolean("normalized"));
             if (added.id() < 0 || added.content().isEmpty()) throw new IllegalArgumentException("Invalid added token");
-            // Matching a normalized=true token whose own spelling is not NFC would need the reference's rules; refuse it instead.
             if (nfc && added.normalized() && !Normalizer.isNormalized(added.content(), Normalizer.Form.NFC)) {
                 throw new IllegalArgumentException("Unsupported added token: normalized=true content is not NFC: " + added.content());
             }
@@ -98,7 +94,6 @@ public final class Tokenizer {
         model = new BpeModel(definition, Map.copyOf(vocab));
     }
 
-    /** Loads tokenizer.json; unsupported pipeline components or model options fail explicitly. */
     public static Tokenizer load(Path tokenizerJson) throws IOException {
         return fromJson(Json.parse(Files.readAllBytes(tokenizerJson)).asObject());
     }
@@ -107,11 +102,8 @@ public final class Tokenizer {
         return new Tokenizer(config);
     }
 
-    /** Encodes without adding special tokens; existing added-token text is recognized first. */
     public int[] encode(String text) {
         validateText(text);
-        // Added tokens declared normalized=false match the raw text; the normalizer then runs on what
-        // is left, and tokens declared normalized=true match that normalized text.
         var sections = splitAdded(List.of(new Section(text, null)), rawTokens);
         if (nfc) {
             var composed = new ArrayList<Section>(sections.size());
@@ -134,7 +126,6 @@ public final class Tokenizer {
         return ids.stream().mapToInt(Integer::intValue).toArray();
     }
 
-    /** Encodes untrusted text without recognizing added tokens or producing any special token ID. */
     public int[] encodeOrdinary(String text) {
         validateText(text);
         var ids = new ArrayList<Integer>();
@@ -144,7 +135,6 @@ public final class Tokenizer {
         return ids.stream().mapToInt(Integer::intValue).toArray();
     }
 
-    /** Decodes token IDs, retaining added tokens and replacing malformed UTF-8 subsequences. */
     public String decode(int[] ids) {
         var buffer = new ByteArrayOutputStream();
         for (int id : ids) buffer.writeBytes(bytes(id));
@@ -156,7 +146,6 @@ public final class Tokenizer {
         return preTokenizer.split(text);
     }
 
-    /** The bytes of one ID; an ID without a token (an unused embedding row) contributes nothing, as in the reference. */
     byte[] bytes(int id) {
         byte[] bytes = tokenBytes.get(id);
         return bytes == null ? NO_BYTES : bytes;
@@ -192,7 +181,6 @@ public final class Tokenizer {
                 int first = text.length();
                 for (int i = 0; i < next.length; i++) {
                     Added token = tokens.get(i);
-                    // Only search again after the cursor consumes this token's cached match.
                     if (next[i] >= 0 && next[i] < cursor) next[i] = text.indexOf(token.content(), cursor);
                     int at = next[i];
                     if (at >= 0 && (at < first || at == first && (best == null || token.content().length() > best.content().length()))) {

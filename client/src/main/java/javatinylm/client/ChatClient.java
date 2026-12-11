@@ -23,15 +23,10 @@ import java.util.concurrent.ExecutionException;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Consumer;
 
-/**
- * Sends chat requests with java.net.http and reads each SSE response on its own virtual thread.
- * Events go to a listener on that background thread; this class never touches JavaFX.
- */
 final class ChatClient {
     private final HttpClient http = HttpClient.newBuilder().version(HttpClient.Version.HTTP_1_1)
             .connectTimeout(Duration.ofSeconds(3)).build();
 
-    /** Starts one streamed request; throws IllegalArgumentException for an unusable endpoint. */
     Call start(String endpoint, List<Message> messages, int maxNewTokens, Consumer<ChatEvent> listener) {
         URI base = URI.create(endpoint.strip());
         if (!("http".equals(base.getScheme()) || "https".equals(base.getScheme())) || base.getHost() == null) {
@@ -45,7 +40,6 @@ final class ChatClient {
         return call;
     }
 
-    /** One request in flight. Stop works both before and after the response headers arrive. */
     final class Call {
         private final URI base;
         private final CompletableFuture<HttpResponse<InputStream>> response;
@@ -61,10 +55,6 @@ final class ChatClient {
             this.listener = listener;
         }
 
-        /**
-         * Before headers, aborts the exchange. After headers, sends DELETE and then closes the stream.
-         * The returned future completes when both are finished; it never fails.
-         */
         CompletableFuture<Void> stop() {
             if (!stopped.compareAndSet(false, true)) {
                 return CompletableFuture.completedFuture(null);
@@ -91,7 +81,6 @@ final class ChatClient {
                 }
                 requestId = result.headers().firstValue("X-Request-Id").orElse(null);
                 if (stopped.get()) {
-                    // Stop raced with the headers and may not have seen the request ID.
                     sendCancel().join();
                     return;
                 }
@@ -134,7 +123,6 @@ final class ChatClient {
         }
     }
 
-    /** Writes the request body; temperature 0 selects greedy decoding, so answers are reproducible. */
     static String requestJson(List<Message> messages, int maxNewTokens) {
         var json = new StringBuilder("{\"messages\":[");
         for (int i = 0; i < messages.size(); i++) {
@@ -175,7 +163,6 @@ final class ChatClient {
                 text = message.value();
             }
         } catch (JsonException ignored) {
-            // A non-JSON body is shown as it is.
         }
         return "Server rejected the request (HTTP " + status + "): " + text.strip();
     }
@@ -185,7 +172,6 @@ final class ChatClient {
             try {
                 in.close();
             } catch (IOException ignored) {
-                // Closing is best effort; the server also detects the disconnect on its next write.
             }
         }
     }

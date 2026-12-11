@@ -14,11 +14,6 @@ import javafx.scene.layout.Region;
 import javafx.scene.text.Text;
 import javafx.scene.text.TextFlow;
 
-/**
- * Renders the Markdown that the model writes as JavaFX nodes: paragraphs, headings, bullet and numbered
- * lists, quotes, rules, fenced code, simple tables, and bold, italic, inline code and link text. Unclosed
- * markers stay literal, so a reply renders correctly while it is still streaming. The look is in chat.css.
- */
 final class MarkdownView {
     private static final Pattern HEADING = Pattern.compile("(#{1,6})\\s+(.*)");
     private static final Pattern RULE = Pattern.compile("(\\*{3,}|-{3,}|_{3,})\\s*");
@@ -28,10 +23,8 @@ final class MarkdownView {
 
     private MarkdownView() { }
 
-    /** One run of inline text with its emphasis. */
     record Span(String text, boolean bold, boolean italic, boolean code) { }
 
-    /** The block nodes for one reply, top to bottom. */
     static List<Node> render(String markdown) {
         var blocks = new ArrayList<Node>();
         String[] lines = markdown.split("\n", -1);
@@ -82,7 +75,6 @@ final class MarkdownView {
         return blocks;
     }
 
-    /** Splits inline Markdown into runs. Exposed for tests; markers without a closing pair stay as text. */
     static List<Span> spans(String text) {
         var out = new ArrayList<Span>();
         parseInline(text, false, false, out);
@@ -120,7 +112,6 @@ final class MarkdownView {
         addPlain(plain, bold, italic, out);
     }
 
-    /** The next lone '*' that closes an italic run: not part of "**" and not after a space. */
     private static int closingStar(String text, int from) {
         for (int j = from; j < text.length(); j++) {
             char before = text.charAt(j - 1);

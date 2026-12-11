@@ -18,12 +18,10 @@ public final class Qwen3ChatTemplate implements ChatTemplate {
     private static final String END = "<|im_end|>\n";
     private static final String THINK = "<think>\n\n</think>\n\n";
     private static final List<String> ROLES = List.of("system", "user", "assistant");
-    /** SHA-256 of the UTF-8 chat_template string in Qwen/Qwen3-0.6B tokenizer_config.json at revision c1899de. */
     static final String PINNED_TEMPLATE_SHA256 = "a55ee1b1660128b7098723e0abcd92caa0788061051c62d51cbe87d9cf1974d8";
 
     private Qwen3ChatTemplate() { }
 
-    /** Requires tokenizer_config.json to carry exactly the pinned Qwen3 template; the error names the actual hash. */
     public static Qwen3ChatTemplate load(Path tokenizerConfig) throws IOException {
         String source = Json.parse(Files.readAllBytes(tokenizerConfig)).asObject().getString("chat_template");
         String actual = sha256(source);
@@ -59,17 +57,11 @@ public final class Qwen3ChatTemplate implements ChatTemplate {
         return ids.build().toArray();
     }
 
-    /**
-     * Emits the rendering as pairs of template structure (which may contain added tokens) and the
-     * ordinary text that follows it up to the next added token, so that {@link #encode} tokenizes
-     * each ordinary run exactly as the reference tokenizes the rendered text.
-     */
     private static void walk(List<Message> messages, boolean addGenerationPrompt, BiConsumer<String, String> emit) {
         if (messages.isEmpty()) throw new IllegalArgumentException("Cannot apply chat template to an empty conversation");
         int lastUser = messages.size() - 1;
         for (int i = messages.size() - 1; i >= 0; i--) {
             String content = messages.get(i).content();
-            // A user message wrapping a tool response is not a query in the template's bookkeeping.
             if (messages.get(i).role().equals("user")
                     && !(content.startsWith("<tool_response>") && content.endsWith("</tool_response>"))) {
                 lastUser = i;

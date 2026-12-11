@@ -26,15 +26,11 @@ public record ModelConfig(
         boolean tieWordEmbeddings,
         String hiddenAct) {
 
-    /** Supported dense decoder families. */
     public enum Family {
-        /** Plain Llama attention and normalization. */
         LLAMA,
-        /** Qwen3 attention, including QK normalization and an independent head dimension. */
         QWEN3
     }
 
-    /** Reads a local config.json with the project's strict UTF-8 JSON parser. */
     public static ModelConfig load(Path path) throws IOException {
         return fromJson(Json.parse(Files.readAllBytes(path)).asObject());
     }

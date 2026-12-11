@@ -5,7 +5,6 @@ import java.util.Arrays;
 final class Utf8Decoder {
     private byte[] pending = new byte[0];
 
-    /** Decodes a complete byte sequence without using the incremental decoder or its pending state. */
     static String decode(byte[] bytes) {
         var output = new StringBuilder();
         int remaining = 0, codePoint = 0, lower = 0x80, upper = 0xBF;
@@ -21,7 +20,6 @@ final class Utf8Decoder {
                 }
                 output.append('\uFFFD');
                 remaining = 0;
-                // The invalid continuation may itself start the next character.
             }
             lower = 0x80;
             upper = 0xBF;

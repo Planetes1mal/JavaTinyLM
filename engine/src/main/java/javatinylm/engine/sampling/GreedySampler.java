@@ -1,6 +1,5 @@
 package javatinylm.engine.sampling;
 
-/** Picks the largest logit; among equal maxima the smallest token ID wins. */
 public final class GreedySampler implements Sampler {
     @Override
     public int next(float[] logits) {

@@ -6,7 +6,6 @@ import java.nio.ByteOrder;
 import java.util.List;
 import java.util.Objects;
 
-/** A read-only row-major tensor view, valid while its owning SafetensorsFile is open. */
 public record Tensor(String name, DType dtype, List<Long> shape, MemorySegment data) {
     private static final ValueLayout.OfShort BF16_LAYOUT =
             ValueLayout.JAVA_SHORT_UNALIGNED.withOrder(ByteOrder.LITTLE_ENDIAN);
@@ -15,7 +14,6 @@ public record Tensor(String name, DType dtype, List<Long> shape, MemorySegment d
     private static final ValueLayout.OfLong I64_LAYOUT =
             ValueLayout.JAVA_LONG_UNALIGNED.withOrder(ByteOrder.LITTLE_ENDIAN);
 
-    /** Copies the shape and validates its byte size against a read-only view of the data. */
     public Tensor {
         Objects.requireNonNull(name);
         Objects.requireNonNull(dtype);
@@ -27,12 +25,10 @@ public record Tensor(String name, DType dtype, List<Long> shape, MemorySegment d
         }
     }
 
-    /** Returns the exact element count; a scalar has one element and an empty dimension yields zero. */
     public long elementCount() {
         return count(shape);
     }
 
-    /** Widens one BF16 element exactly to float32, preserving signed zero and special values. */
     public float bf16AsFloat(long i) {
         require(DType.BF16);
         long offset = offset(i, Short.BYTES);
@@ -40,19 +36,16 @@ public record Tensor(String name, DType dtype, List<Long> shape, MemorySegment d
         return Float.intBitsToFloat(bits << 16);
     }
 
-    /** Reads one little-endian F32 element. */
     public float f32(long i) {
         require(DType.F32);
         return data.get(F32_LAYOUT, offset(i, Float.BYTES));
     }
 
-    /** Reads one little-endian I64 element without rounding. */
     public long i64(long i) {
         require(DType.I64);
         return data.get(I64_LAYOUT, offset(i, Long.BYTES));
     }
 
-    /** Expands BF16 or F32 into a float array; intended only for tests and small tensors. */
     public float[] toFloatArray() {
         if (dtype != DType.BF16 && dtype != DType.F32) {
             throw unsupported();

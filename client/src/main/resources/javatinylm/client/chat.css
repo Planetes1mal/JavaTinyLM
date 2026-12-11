@@ -1,7 +1,3 @@
-/*
- * Light theme for the chat window. Each pane sets -pane-accent (blue for the single window and
- * Window A, pink for Window B); the header strip, title, Send button and user bubbles use it.
- */
 .app {
     -fx-font-family: "System";
     -fx-font-size: 13px;
@@ -15,7 +11,6 @@
 .separator:vertical .line { -fx-border-color: #DDE1E7; -fx-border-width: 0 0 0 1; -fx-border-insets: 0; }
 .separator:vertical { -fx-padding: 0; }
 
-/* Header: accent strip, title, status badge, server field. */
 .header {
     -fx-background-color: white;
     -fx-border-color: -pane-accent transparent #E3E6EB transparent;
@@ -48,7 +43,6 @@
 .badge.phase-error { -fx-background-color: #FDECEC; -fx-text-fill: #B42318; }
 .badge.phase-error .dot { -fx-background-color: #E5484D; }
 
-/* Stat tiles. */
 .body { -fx-padding: 14 20 14 20; }
 .tile {
     -fx-background-color: #E3E6EB, white; -fx-background-insets: 0, 1; -fx-background-radius: 10, 9;
@@ -58,7 +52,6 @@
 .tile-value { -fx-font-family: "Menlo"; -fx-font-size: 17px; -fx-font-weight: bold; -fx-text-fill: #1B2230; }
 .tile-value.hot { -fx-text-fill: #B87400; }
 
-/* Messages. */
 .message-scroll, .message-scroll > .viewport { -fx-background-color: transparent; -fx-background-insets: 0; -fx-padding: 0; }
 .messages { -fx-padding: 6 4 8 0; }
 .empty { -fx-text-fill: #9AA3B2; -fx-font-size: 14px; -fx-text-alignment: center; }
@@ -76,7 +69,6 @@
 .bubble.pending.phase-generating { -fx-background-color: #E3F6EC; -fx-text-fill: #0F7A4D; }
 .bubble.pending.phase-error { -fx-background-color: #FDECEC; -fx-text-fill: #B42318; }
 
-/* Copy button under a bubble: always shown under replies, on hover under your own messages. */
 .button.copy {
     -fx-background-color: transparent; -fx-background-radius: 6; -fx-padding: 2 7 2 6;
     -fx-text-fill: #8A93A3; -fx-font-size: 11px; -fx-font-weight: normal; -fx-graphic-text-gap: 5;
@@ -87,7 +79,6 @@
 .user-row .button.copy { -fx-opacity: 0; }
 .user-row:hover .button.copy { -fx-opacity: 1; }
 
-/* Composer card. */
 .composer {
     -fx-background-color: #DDE1E7, white; -fx-background-insets: 0, 1; -fx-background-radius: 12, 11;
     -fx-padding: 8 10 8 10;
@@ -113,10 +104,8 @@
 .scroll-bar .increment-button, .scroll-bar .decrement-button { -fx-padding: 0; -fx-opacity: 0; }
 .scroll-bar .track { -fx-background-color: transparent; }
 
-/* Markdown inside replies (MarkdownView). */
 .md-text { -fx-font-size: 14px; -fx-fill: #1B2230; }
 .md-bold { -fx-font-weight: bold; }
-/* macOS draws "System Italic" upright, so italic runs use a family that has a real italic face. */
 .md-italic { -fx-font-family: "Helvetica Neue"; -fx-font-style: italic; }
 .md-paragraph, .md-heading, .md-quote, .md-cell { -fx-line-spacing: 2; }
 .md-heading .md-text { -fx-font-weight: bold; }

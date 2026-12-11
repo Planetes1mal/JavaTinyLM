@@ -15,7 +15,6 @@ import java.io.IOException;
 import java.util.Set;
 import java.util.function.Supplier;
 
-/** Weights, tokenizer and worker pool are shared; mutable generation state is per request. */
 final class EngineModel implements AutoCloseable {
     private final ModelWeights weights;
     private final WorkerPool pool;
@@ -81,7 +80,6 @@ final class EngineModel implements AutoCloseable {
             return new Step(previous, decoder.push(previous), reason);
         }
         @Override public String finish() { return decoder.finish(); }
-        // Dropping the last strong session reference releases the cache for garbage collection.
         @Override public void close() { session = null; }
     }
 

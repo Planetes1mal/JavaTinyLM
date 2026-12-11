@@ -15,23 +15,6 @@ import java.util.concurrent.ThreadFactory;
 import java.util.concurrent.TimeUnit;
 import java.util.function.IntConsumer;
 
-/**
- * A fixed pool of platform threads that runs a batch of independent tasks and waits for all of
- * them.
- *
- * <p>The threads are created once, when the pool is built, and reused for every call: a matvec or
- * an attention step submits its tasks, blocks until they finish, and returns. That is one
- * synchronization per call and no thread creation inside the forward pass. A pool of one thread
- * runs every task inline on the caller.
- *
- * <p>Batches never nest: a task must not call {@link #run} on the pool that is running it, because
- * every worker could then be blocked waiting for tasks that no worker is free to run. Such a call
- * fails immediately with {@link IllegalStateException} instead of hanging.
- *
- * <p>Correctness does not depend on which thread runs which task: each task computes whole output
- * rows (matvec) or whole heads (attention) in a fixed order, so the results are bitwise identical
- * for every thread count.
- */
 public final class WorkerPool implements AutoCloseable {
     private final int threads;
     private final ExecutorService executor;
@@ -59,14 +42,6 @@ public final class WorkerPool implements AutoCloseable {
         return threads;
     }
 
-    /**
-     * Runs {@code body.accept(i)} for every task index {@code 0 <= i < tasks} and returns once all
-     * have completed. Each task runs entirely on one thread. An exception in any task is rethrown
-     * to the caller after the batch finishes.
-     *
-     * @throws IllegalStateException when called from one of this pool's own worker threads, after
-     *                               {@link #close()}, or when {@code close()} cancels the batch
-     */
     public void run(int tasks, IntConsumer body) {
         if (tasks < 0) {
             throw new IllegalArgumentException("tasks must not be negative, got " + tasks);
@@ -123,11 +98,6 @@ public final class WorkerPool implements AutoCloseable {
         }
     }
 
-    /**
-     * Stops the pool: queued tasks are cancelled so that a caller blocked in {@link #run} fails
-     * promptly, running tasks are interrupted and awaited, and later calls to {@code run} fail.
-     * Closing twice is harmless.
-     */
     @Override
     public synchronized void close() {
         if (closed) {

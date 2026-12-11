@@ -8,7 +8,6 @@ import java.lang.foreign.ValueLayout;
 import java.nio.ByteOrder;
 import java.util.List;
 
-/** A BF16 weight vector (a normalization gain) viewed in place; elements widen to FP32 on read. */
 public final class WeightVector {
     private static final ValueLayout.OfShort BF16 =
             ValueLayout.JAVA_SHORT_UNALIGNED.withOrder(ByteOrder.LITTLE_ENDIAN);
@@ -17,7 +16,6 @@ public final class WeightVector {
     private final int length;
     private final MemorySegment data;
 
-    /** Views a BF16 tensor whose shape must be exactly [length]. */
     public WeightVector(Tensor tensor, int length) {
         Shapes.require(tensor, DType.BF16, List.of((long) length));
         this.name = tensor.name();
@@ -33,7 +31,6 @@ public final class WeightVector {
         return length;
     }
 
-    /** Returns element {@code i} widened to FP32. */
     public float get(int i) {
         if (i < 0 || i >= length) {
             throw new IndexOutOfBoundsException(name + ": " + i);

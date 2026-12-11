@@ -13,7 +13,6 @@
     <javafx.version>27.0.1</javafx.version>
   </properties>
   <dependencies>
-    <!-- Only the engine's JSON parser is used; no inference code runs in the client. -->
     <dependency>
       <groupId>javatinylm</groupId>
       <artifactId>javatinylm-engine</artifactId>

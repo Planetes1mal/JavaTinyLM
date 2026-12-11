@@ -2,21 +2,11 @@ package javatinylm.engine.sampling;
 
 import java.util.SplittableRandom;
 
-/**
- * Samples from {@code softmax(logits / temperature)} with a seeded generator, so the same seed and
- * the same logits always give the same tokens.
- *
- * <p>The probabilities are formed in double precision: the raw maximum logit is subtracted first,
- * then the difference is divided by the temperature, so a tiny temperature sharpens to the argmax
- * instead of overflowing. The token is chosen by one uniform draw against the running cumulative
- * sum; this is sampling bookkeeping, not part of the FP32 forward pass.
- */
 public final class TemperatureSampler implements Sampler {
     private final double temperature;
     private final long seed;
     private final SplittableRandom random;
 
-    /** @throws IllegalArgumentException for a temperature that is not a positive finite number */
     public TemperatureSampler(double temperature, long seed) {
         if (Double.isNaN(temperature) || Double.isInfinite(temperature) || temperature <= 0) {
             throw new IllegalArgumentException("temperature must be a positive finite number, got " + temperature);

@@ -9,5 +9,4 @@
     <version>1.0.0</version>
   </parent>
   <artifactId>javatinylm-engine</artifactId>
-  <!-- The inference engine depends on the JDK alone. -->
 </project>

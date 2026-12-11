@@ -11,10 +11,6 @@ public final class InferenceSession {
     private final AtomicBoolean busy = new AtomicBoolean();
     private int length;
 
-    /**
-     * @param maxContext the largest number of positions this session may hold, including the
-     *                   prompt; the cache, when enabled, is allocated for exactly this many
-     */
     public InferenceSession(Transformer transformer, boolean useKvCache, int maxContext) {
         if (maxContext < 1 || maxContext > transformer.maxPositions()) {
             throw new IllegalArgumentException("maxContext must be in [1, " + transformer.maxPositions() + "], got " + maxContext);
@@ -33,30 +29,22 @@ public final class InferenceSession {
         return maxContext;
     }
 
-    /** Positions consumed so far. */
     public int length() {
         return length;
     }
 
-    /** The tokens consumed so far, in order. */
     public int[] tokens() {
         return Arrays.copyOf(history, length);
     }
 
-    /** The cache, or null when disabled; exposed for size reporting. */
     public KeyValueCache cache() {
         return cache;
     }
 
-    /** Appends {@code tokens} to the sequence and returns the logits that predict the next token. */
     public float[] feed(int[] tokens) {
         return feed(tokens, null);
     }
 
-    /**
-     * Appends {@code tokens} and returns the logits that predict the next token; an optional
-     * observer sees the forward pass that runs (only the new positions when the cache is on).
-     */
     public float[] feed(int[] tokens, ForwardObserver observer) {
         if (tokens.length == 0) {
             throw new IllegalArgumentException("At least one token is required");
@@ -82,12 +70,10 @@ public final class InferenceSession {
         }
     }
 
-    /** Appends one token and returns the logits that predict the one after it. */
     public float[] step(int token) {
         return feed(new int[]{token}, null);
     }
 
-    /** Starts over with an empty sequence; the cache's arrays are reused. */
     public void reset() {
         acquire();
         try {

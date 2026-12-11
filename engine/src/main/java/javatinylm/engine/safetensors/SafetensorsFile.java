@@ -23,7 +23,6 @@ import java.util.Map;
 import java.util.NoSuchElementException;
 import java.util.regex.Pattern;
 
-/** Owns a validated safetensors mapping and its shared, explicitly closed lifetime. */
 public final class SafetensorsFile implements AutoCloseable {
     private static final long MAX_HEADER_BYTES = 100_000_000;
     private static final Pattern INTEGER_LITERAL = Pattern.compile("0|[1-9][0-9]*");
@@ -48,7 +47,6 @@ public final class SafetensorsFile implements AutoCloseable {
         this.metadata = Collections.unmodifiableMap(new LinkedHashMap<>(metadata));
     }
 
-    /** Maps and validates a local file; on failure the temporary mapping is released. */
     public static SafetensorsFile open(Path path) throws IOException {
         Arena arena = Arena.ofShared();
         boolean opened = false;
@@ -137,7 +135,6 @@ public final class SafetensorsFile implements AutoCloseable {
         }
     }
 
-    /** Returns a named tensor or throws NoSuchElementException identifying the file and name. */
     public Tensor tensor(String name) {
         Tensor tensor = byName.get(name);
         if (tensor == null) {
@@ -146,17 +143,14 @@ public final class SafetensorsFile implements AutoCloseable {
         return tensor;
     }
 
-    /** Returns immutable tensor views sorted by data offset; empty slices precede nonempty ties. */
     public List<Tensor> tensors() {
         return tensors;
     }
 
-    /** Returns the immutable string metadata, or an empty map if none was present. */
     public Map<String, String> metadata() {
         return metadata;
     }
 
-    /** Releases the mapping once; repeated calls are harmless and retained data views become invalid. */
     @Override
     public synchronized void close() {
         if (arena.scope().isAlive()) {

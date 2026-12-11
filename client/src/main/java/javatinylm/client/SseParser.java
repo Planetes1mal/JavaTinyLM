@@ -1,15 +1,12 @@
 package javatinylm.client;
 
-/** Incremental text/event-stream parser: feed it lines, and it returns a record at each blank line. */
 final class SseParser {
-    /** One dispatched record; multi-line data is joined with newlines. */
     record Record(String event, String data) { }
 
     private String event = "";
     private final StringBuilder data = new StringBuilder();
     private boolean hasData;
 
-    /** Consumes one line without its terminator; returns a record when a blank line completes one. */
     Record line(String line) {
         if (line.isEmpty()) {
             Record record = hasData ? new Record(event.isEmpty() ? "message" : event, data.toString()) : null;

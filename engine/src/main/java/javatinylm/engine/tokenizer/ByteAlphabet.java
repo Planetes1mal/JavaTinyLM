@@ -49,7 +49,6 @@ final class ByteAlphabet {
         byte[] result = new byte[token.length()];
         for (int i = 0; i < token.length(); i++) {
             int value = byteValue(token.charAt(i));
-            // ByteLevel falls back for the entire token if any character is outside its alphabet.
             if (value < 0) return token.getBytes(StandardCharsets.UTF_8);
             result[i] = (byte) value;
         }
