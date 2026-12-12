@@ -47,9 +47,7 @@ final class EngineModel implements AutoCloseable {
     String name() { return name; }
 
     Supplier<Generation> prepare(ChatRequest request) {
-        int[] prompt = template.encode(tokenizer, request.messages(), true);
-        if (prompt.length == 0 || prompt.length >= transformer.maxPositions())
-            throw new IllegalArgumentException("prompt must leave at least one context position for an answer");
+        int[] prompt = request.prompt(template, tokenizer, transformer.maxPositions());
         return () -> new Run(prompt, request);
     }
 
@@ -71,8 +69,11 @@ final class EngineModel implements AutoCloseable {
         }
 
         @Override public Step advance() {
+            if (fed < prompt.length - 1) {
+                session.prefill(prompt[fed++]);
+                return new Step(null, "", null);
+            }
             float[] logits = session.step(fed < prompt.length ? prompt[fed++] : previous);
-            if (fed < prompt.length) return new Step(null, "", null);
             previous = sampler.next(logits);
             generated++;
             String reason = eos.contains(previous) ? "eos" : generated >= limit ? "max_new_tokens"

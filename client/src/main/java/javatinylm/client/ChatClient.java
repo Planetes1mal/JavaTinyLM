@@ -124,6 +124,15 @@ final class ChatClient {
     }
 
     static String requestJson(List<Message> messages, int maxNewTokens) {
+        String json = encodeRequest(messages, maxNewTokens);
+        while (messages.size() >= 3 && json.getBytes(StandardCharsets.UTF_8).length > 65_536) {
+            messages = messages.subList(2, messages.size());
+            json = encodeRequest(messages, maxNewTokens);
+        }
+        return json;
+    }
+
+    private static String encodeRequest(List<Message> messages, int maxNewTokens) {
         var json = new StringBuilder("{\"messages\":[");
         for (int i = 0; i < messages.size(); i++) {
             Message message = messages.get(i);

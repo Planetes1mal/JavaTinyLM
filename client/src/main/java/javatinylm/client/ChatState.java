@@ -34,7 +34,8 @@ record ChatState(List<Message> history, Turn turn, long generation, ChatEvent.St
 
     List<Message> requestMessages() {
         var messages = new ArrayList<Message>();
-        for (Message message : history) {
+        int start = Math.max(0, history.size() - 2 * 31);
+        for (Message message : history.subList(start, history.size())) {
             String content = message.content();
             if (message.role().equals("assistant") && content.endsWith(END_MARKER)) {
                 content = content.substring(0, content.length() - END_MARKER.length());

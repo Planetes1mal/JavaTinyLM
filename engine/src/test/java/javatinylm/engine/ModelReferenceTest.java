@@ -96,6 +96,23 @@ class ModelReferenceTest {
     }
 
     @Test
+    void promptPrefillMatchesFullVocabularyScoresAndKeepsTheCacheInSync() {
+        int[] ids = Reference.ints(reference.getObject("forward").getArray("ids"));
+        float[][] expected = transformer.forward(ids, null);
+        var session = new InferenceSession(transformer, true, ids.length);
+        for (int i = 0; i < ids.length - 1; i++) session.prefill(ids[i]);
+        assertEquals(ids.length - 1, session.cache().length());
+        assertArrayEquals(expected[ids.length - 1], session.step(ids[ids.length - 1]));
+        assertArrayEquals(ids, session.tokens());
+
+        session.reset();
+        assertArrayEquals(expected[ids.length - 1], session.feed(ids));
+        var uncached = new InferenceSession(transformer, false, ids.length);
+        uncached.feed(Arrays.copyOf(ids, ids.length - 1));
+        assertArrayEquals(expected[ids.length - 1], uncached.step(ids[ids.length - 1]));
+    }
+
+    @Test
     void greedyGenerationMatchesHuggingFace() {
         JsonObject generation = reference.getObject("generation");
         int[] prompt = template.encode(tokenizer, Reference.messages(generation.getArray("messages")), true);

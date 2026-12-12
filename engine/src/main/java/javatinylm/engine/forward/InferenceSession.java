@@ -46,6 +46,15 @@ public final class InferenceSession {
     }
 
     public float[] feed(int[] tokens, ForwardObserver observer) {
+        float[][] logits = advance(tokens, observer, true);
+        return logits[logits.length - 1];
+    }
+
+    public void prefill(int token) {
+        advance(new int[]{token}, null, false);
+    }
+
+    private float[][] advance(int[] tokens, ForwardObserver observer, boolean predict) {
         if (tokens.length == 0) {
             throw new IllegalArgumentException("At least one token is required");
         }
@@ -54,17 +63,18 @@ public final class InferenceSession {
             if (length + tokens.length > maxContext) {
                 throw new IllegalStateException("Context of " + maxContext + " is full: " + length + " held, " + tokens.length + " more requested");
             }
-            float[][] logits;
-            if (cache != null) {
-                logits = transformer.forward(tokens, cache, observer);
-            } else {
-                int[] whole = Arrays.copyOf(history, length + tokens.length);
-                System.arraycopy(tokens, 0, whole, length, tokens.length);
-                logits = transformer.forward(whole, observer);
+            int[] input = tokens;
+            KeyValueCache target = cache;
+            if (target == null) {
+                input = Arrays.copyOf(history, length + tokens.length);
+                System.arraycopy(tokens, 0, input, length, tokens.length);
+                target = transformer.newCache(input.length);
             }
+            int outputs = observer != null ? input.length : predict ? 1 : 0;
+            float[][] logits = transformer.forward(input, target, observer, outputs);
             System.arraycopy(tokens, 0, history, length, tokens.length);
             length += tokens.length;
-            return logits[logits.length - 1];
+            return logits;
         } finally {
             busy.set(false);
         }

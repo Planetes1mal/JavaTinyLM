@@ -56,6 +56,10 @@ public final class Transformer {
     }
 
     public float[][] forward(int[] tokens, KeyValueCache cache, ForwardObserver observer) {
+        return forward(tokens, cache, observer, tokens.length);
+    }
+
+    float[][] forward(int[] tokens, KeyValueCache cache, ForwardObserver observer, int outputCount) {
         int count = tokens.length;
         if (count == 0) {
             throw new IllegalArgumentException("At least one token is required");
@@ -83,13 +87,13 @@ public final class Transformer {
             observe(observer, "layer_" + layer, hidden);
         }
 
-        float[][] normed = new float[count][config.hiddenSize()];
-        for (int i = 0; i < count; i++) {
-            Kernels.rmsNorm(hidden[i], weights.finalNorm(), epsilon, normed[i]);
+        float[][] normed = new float[outputCount][config.hiddenSize()];
+        for (int i = 0; i < outputCount; i++) {
+            Kernels.rmsNorm(hidden[count - outputCount + i], weights.finalNorm(), epsilon, normed[i]);
         }
         observe(observer, "final_norm", normed);
-        float[][] logits = new float[count][config.vocabSize()];
-        for (int i = 0; i < count; i++) {
+        float[][] logits = new float[outputCount][config.vocabSize()];
+        for (int i = 0; i < outputCount; i++) {
             matvec(weights.embedding(), normed[i], logits[i]);
         }
         observe(observer, "logits", logits);
