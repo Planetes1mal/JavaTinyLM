@@ -53,7 +53,10 @@ class ChatApiIntegrationTest {
     }
 
     private static HttpRequest post(List<Message> messages, int limit) {
-        var body = json.writeValueAsString(new ChatRequest(messages, limit, 0.0, 0L));
+        return post(json.writeValueAsString(new ChatRequest(messages, limit, 0.0, 0L)));
+    }
+
+    private static HttpRequest post(String body) {
         return HttpRequest.newBuilder(chat).timeout(Duration.ofSeconds(30))
                 .header("Content-Type", "application/json").header("Accept", "text/event-stream")
                 .POST(HttpRequest.BodyPublishers.ofString(body)).build();
@@ -87,6 +90,31 @@ class ChatApiIntegrationTest {
     }
 
     @Test
+    void streamsTheSelectedTokenAndBothProbabilitiesWhenRequested() throws Exception {
+        var request = new ChatRequest(List.of(QUESTION), 1, 0.95, 42L, 1, 0.9, true);
+        try (var stream = open(post(json.writeValueAsString(request)))) {
+            var token = stream.next("token", ChatScheduler.Token.class);
+            assertEquals(5, token.candidates().size());
+            var first = token.candidates().getFirst();
+            assertEquals(token.token_id(), first.token_id());
+            assertEquals(token.text(), first.text());
+            assertEquals(1.0, first.probability());
+            assertTrue(first.model_probability() > 0 && first.model_probability() < 1);
+            assertEquals(1.0, token.candidates().stream().mapToDouble(Generation.Candidate::probability).sum());
+            assertEquals(1, stream.next("done", ChatScheduler.Done.class).generated_tokens());
+        }
+    }
+
+    @Test
+    void rejectsOutOfRangeFiltersBeforeQueuing() throws Exception {
+        for (var filter : List.of("\"top_k\":-1", "\"top_k\":1.75", "\"top_k\":999999",
+                "\"seed\":3.5", "\"top_p\":0", "\"top_p\":1.1")) {
+            var request = post("{\"messages\":[{\"role\":\"user\",\"content\":\"Hi\"}]," + filter + "}");
+            assertEquals(400, client.send(request, BodyHandlers.discarding()).statusCode());
+        }
+    }
+
+    @Test
     void continuesAfterThirtyTwoTurnsAndRejectsAnOversizedQuestion() throws Exception {
         var history = new ArrayList<Message>();
         for (int i = 0; i < 32; i++) {
@@ -95,7 +123,9 @@ class ChatApiIntegrationTest {
         }
         history.add(QUESTION);
         try (var stream = open(post(history, 1))) {
-            assertEquals(0, stream.next("token", ChatScheduler.Token.class).index());
+            var token = stream.next("token", ChatScheduler.Token.class);
+            assertEquals(0, token.index());
+            assertTrue(token.candidates().isEmpty());
             assertEquals(new ChatScheduler.Done("max_new_tokens", 1), stream.next("done", ChatScheduler.Done.class));
         }
         var tooLong = post(List.of(new Message("user", " hello".repeat(80))), 1);

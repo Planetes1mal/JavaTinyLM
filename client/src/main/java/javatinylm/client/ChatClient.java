@@ -27,14 +27,14 @@ final class ChatClient {
     private final HttpClient http = HttpClient.newBuilder().version(HttpClient.Version.HTTP_1_1)
             .connectTimeout(Duration.ofSeconds(3)).build();
 
-    Call start(String endpoint, List<Message> messages, int maxNewTokens, Consumer<ChatEvent> listener) {
+    Call start(String endpoint, List<Message> messages, SamplingSettings settings, Consumer<ChatEvent> listener) {
         URI base = URI.create(endpoint.strip());
         if (!("http".equals(base.getScheme()) || "https".equals(base.getScheme())) || base.getHost() == null) {
             throw new IllegalArgumentException("Endpoint must look like http://127.0.0.1:8080");
         }
         HttpRequest request = HttpRequest.newBuilder(base.resolve("/api/chat"))
                 .header("Content-Type", "application/json").header("Accept", "text/event-stream")
-                .POST(HttpRequest.BodyPublishers.ofString(requestJson(messages, maxNewTokens))).build();
+                .POST(HttpRequest.BodyPublishers.ofString(requestJson(messages, settings))).build();
         var call = new Call(base, http.sendAsync(request, HttpResponse.BodyHandlers.ofInputStream()), listener);
         Thread.ofVirtual().name("sse-reader").start(call::read);
         return call;
@@ -123,24 +123,28 @@ final class ChatClient {
         }
     }
 
-    static String requestJson(List<Message> messages, int maxNewTokens) {
-        String json = encodeRequest(messages, maxNewTokens);
+    static String requestJson(List<Message> messages, SamplingSettings settings) {
+        String json = encodeRequest(messages, settings);
         while (messages.size() >= 3 && json.getBytes(StandardCharsets.UTF_8).length > 65_536) {
             messages = messages.subList(2, messages.size());
-            json = encodeRequest(messages, maxNewTokens);
+            json = encodeRequest(messages, settings);
         }
         return json;
     }
 
-    private static String encodeRequest(List<Message> messages, int maxNewTokens) {
+    private static String encodeRequest(List<Message> messages, SamplingSettings settings) {
         var json = new StringBuilder("{\"messages\":[");
         for (int i = 0; i < messages.size(); i++) {
             Message message = messages.get(i);
             json.append(i == 0 ? "" : ",").append("{\"role\":").append(quote(message.role()))
                     .append(",\"content\":").append(quote(message.content())).append('}');
         }
-        return json.append("],\"max_new_tokens\":").append(maxNewTokens)
-                .append(",\"temperature\":0,\"seed\":0}").toString();
+        return json.append("],\"max_new_tokens\":").append(settings.maxTokens())
+                .append(",\"temperature\":").append(settings.temperature())
+                .append(",\"top_k\":").append(settings.topK())
+                .append(",\"top_p\":").append(settings.topP())
+                .append(",\"seed\":").append(settings.seed())
+                .append(",\"include_candidates\":true}").toString();
     }
 
     static String quote(String text) {

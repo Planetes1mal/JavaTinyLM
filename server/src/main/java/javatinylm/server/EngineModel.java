@@ -47,6 +47,8 @@ final class EngineModel implements AutoCloseable {
     String name() { return name; }
 
     Supplier<Generation> prepare(ChatRequest request) {
+        if (request.top_k() > weights.config().vocabSize())
+            throw new IllegalArgumentException("top_k exceeds the vocabulary size");
         int[] prompt = request.prompt(template, tokenizer, transformer.maxPositions());
         return () -> new Run(prompt, request);
     }
@@ -56,16 +58,17 @@ final class EngineModel implements AutoCloseable {
         private final StreamingDecoder decoder = new StreamingDecoder(tokenizer);
         private final Sampler sampler;
         private final int[] prompt;
-        private final int limit;
+        private final int limit, candidateCount;
         private int fed, generated, previous;
 
         Run(int[] prompt, ChatRequest request) {
             this.prompt = prompt;
             limit = request.max_new_tokens();
+            candidateCount = request.include_candidates() ? 5 : 0;
             session = new InferenceSession(transformer, true,
                     Math.min(transformer.maxPositions(), prompt.length + limit));
             sampler = request.temperature() == 0 ? new GreedySampler()
-                    : new TemperatureSampler(request.temperature(), request.seed());
+                    : new TemperatureSampler(request.temperature(), request.seed(), request.top_k(), request.top_p());
         }
 
         @Override public Step advance() {
@@ -74,11 +77,14 @@ final class EngineModel implements AutoCloseable {
                 return new Step(null, "", null);
             }
             float[] logits = session.step(fed < prompt.length ? prompt[fed++] : previous);
-            previous = sampler.next(logits);
+            var sample = sampler.sample(logits, candidateCount);
+            previous = sample.tokenId();
             generated++;
             String reason = eos.contains(previous) ? "eos" : generated >= limit ? "max_new_tokens"
                     : session.length() + 1 >= session.maxContext() ? "context_full" : null;
-            return new Step(previous, decoder.push(previous), reason);
+            var candidates = sample.candidates().stream().map(c -> new Candidate(c.tokenId(),
+                    tokenizer.tokenPiece(c.tokenId()), c.modelProbability(), c.probability())).toList();
+            return new Step(previous, decoder.push(previous), reason, candidates);
         }
         @Override public String finish() { return decoder.finish(); }
         @Override public void close() { session = null; }

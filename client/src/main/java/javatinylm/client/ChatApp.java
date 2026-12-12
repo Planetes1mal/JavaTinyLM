@@ -162,6 +162,7 @@ public final class ChatApp extends Application {
                 + "m0 1.5v7h6.5v-7z";
 
         private final ChatClient client = new ChatClient();
+        private final SamplingWindow sampling;
         private final TextField endpoint = new TextField(
                 System.getenv().getOrDefault("JAVATINYLM_ENDPOINT", "http://127.0.0.1:8080"));
         private final Label status = new Label();
@@ -196,6 +197,7 @@ public final class ChatApp extends Application {
         }
 
         ChatPane(String heading, String accent, String initialPrompt) {
+            sampling = new SamplingWindow(heading, MAX_NEW_TOKENS);
             input.setWrapText(true);
             input.setPrefRowCount(2);
             input.setPromptText("Ask a question");
@@ -263,7 +265,10 @@ public final class ChatApp extends Application {
             hint.getStyleClass().add("hint");
             var actionSpacer = new Region();
             HBox.setHgrow(actionSpacer, Priority.ALWAYS);
-            var actions = new HBox(8, hint, actionSpacer, stop, send);
+            var settings = new Button("Sampling");
+            settings.getStyleClass().add("sampling-button");
+            settings.setOnAction(e -> sampling.show(root().getScene().getWindow()));
+            var actions = new HBox(8, settings, hint, actionSpacer, stop, send);
             actions.setAlignment(Pos.CENTER_LEFT);
             var composer = new VBox(6, input, actions);
             composer.getStyleClass().add("composer");
@@ -310,13 +315,19 @@ public final class ChatApp extends Application {
             if (prompt.isEmpty() || state.streaming()) {
                 return;
             }
+            var settings = sampling.settings();
+            if (settings == null) {
+                sampling.show(root.getScene().getWindow());
+                return;
+            }
+            sampling.begin(settings);
             state = state.send(prompt);
             followBottom = true;
             input.clear();
             input.requestFocus();
             long generation = state.generation();
             try {
-                call = client.start(endpoint.getText(), state.requestMessages(), MAX_NEW_TOKENS,
+                call = client.start(endpoint.getText(), state.requestMessages(), settings,
                         event -> Platform.runLater(() -> apply(generation, event)));
             } catch (IllegalArgumentException exception) {
                 apply(generation, new ChatEvent.Failure("Invalid endpoint: " + exception.getMessage()));
@@ -334,6 +345,9 @@ public final class ChatApp extends Application {
         }
 
         private void apply(long generation, ChatEvent event) {
+            if (state.streaming() && generation == state.generation() && event instanceof ChatEvent.Token token) {
+                sampling.accept(token);
+            }
             update(state.apply(generation, event));
         }
 
@@ -343,6 +357,7 @@ public final class ChatApp extends Application {
             }
             state = next;
             if (!state.streaming()) {
+                sampling.end();
                 call = null;
                 if (state.unsent() != null && input.getText().isBlank()) {
                     input.setText(state.unsent());

@@ -130,3 +130,31 @@
 .md-cell { -fx-padding: 4 10; -fx-border-color: #E3E6EB; -fx-border-width: 0 1 1 0; }
 .md-head { -fx-background-color: #F5F6F8; }
 .md-head .md-text { -fx-font-weight: bold; }
+
+.button.sampling-button { -fx-background-color: #EDF3FF; -fx-text-fill: -pane-accent; -fx-padding: 6 12; }
+.button.sampling-button:hover { -fx-background-color: #E1EBFF; }
+.sampling-window { -fx-background-color: white; -fx-padding: 20 24 18 24; -fx-spacing: 18; }
+.sampling-window .label { -fx-text-fill: #57677F; -fx-font-size: 12px; }
+.sampling-window .sampling-title { -fx-font-size: 17px; -fx-font-weight: bold; -fx-text-fill: #182339; }
+.sampling-window .text-field {
+    -fx-font-family: "Menlo"; -fx-padding: 8 9; -fx-text-fill: #182339;
+    -fx-background-color: #DAE1EB, #F8FAFD; -fx-background-insets: 0, 1; -fx-background-radius: 7, 6;
+}
+.sampling-window .text-field:focused { -fx-background-color: #2F6FEB, white; }
+.sampling-window .sampling-note { -fx-text-fill: #62728A; -fx-font-size: 12px; }
+.sampling-window .invalid { -fx-text-fill: #B42318; }
+.sampling-window .button {
+    -fx-font-size: 12px; -fx-padding: 6 12; -fx-background-color: #EDF2FA; -fx-background-radius: 6;
+    -fx-text-fill: #2A55A1; -fx-font-weight: bold; -fx-cursor: hand;
+}
+.sampling-window .button:hover { -fx-background-color: #DFEAFF; }
+.sampling-window .candidate-section { -fx-border-color: #E1E6F0 transparent transparent transparent; -fx-padding: 16 0 0 0; }
+.token-context { -fx-background-color: #F4F7FB; -fx-background-radius: 8; -fx-padding: 8 12; -fx-pref-width: 504; -fx-max-width: 504; }
+.sampling-window .token-prefix { -fx-text-fill: #182339; -fx-font-size: 14px; }
+.sampling-window .token-picked {
+    -fx-background-color: #2F6FEB; -fx-text-fill: white; -fx-font-family: "Menlo";
+    -fx-background-radius: 5; -fx-padding: 3 7; -fx-font-weight: bold;
+}
+.sampling-window .step-number { -fx-font-family: "Menlo"; -fx-text-fill: #182339; -fx-min-width: 74; -fx-alignment: center; }
+.sampling-window .slider .track { -fx-background-color: #DBE4F2; -fx-pref-height: 4; }
+.sampling-window .slider .thumb { -fx-background-color: #2F6FEB; -fx-pref-width: 13; -fx-pref-height: 13; }

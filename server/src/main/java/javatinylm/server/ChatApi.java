@@ -17,6 +17,8 @@ import org.springframework.web.servlet.config.annotation.InterceptorRegistry;
 import org.springframework.web.servlet.config.annotation.WebMvcConfigurer;
 import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 import tools.jackson.core.JacksonException;
+import tools.jackson.databind.DeserializationFeature;
+import tools.jackson.databind.ObjectReader;
 import tools.jackson.databind.json.JsonMapper;
 import java.io.IOException;
 import java.util.Map;
@@ -27,12 +29,12 @@ final class ChatApi {
     private static final String REQUEST_ID = ChatApi.class.getName() + ".requestId";
     private final EngineModel model;
     private final ChatScheduler scheduler;
-    private final JsonMapper json;
+    private final ObjectReader requests;
 
     ChatApi(EngineModel model, ChatScheduler scheduler, JsonMapper json) {
         this.model = model;
         this.scheduler = scheduler;
-        this.json = json;
+        requests = json.readerFor(ChatRequest.class).without(DeserializationFeature.ACCEPT_FLOAT_AS_INT);
     }
 
     @PostMapping(value = "/api/chat", consumes = MediaType.APPLICATION_JSON_VALUE,
@@ -40,7 +42,7 @@ final class ChatApi {
     ResponseEntity<SseEmitter> chat(HttpServletRequest servletRequest) throws IOException {
         byte[] body = servletRequest.getInputStream().readNBytes(MAX_BODY + 1);
         if (body.length > MAX_BODY) throw new IllegalArgumentException("JSON body exceeds 65536 bytes");
-        ChatRequest request = json.readValue(body, ChatRequest.class);
+        ChatRequest request = requests.readValue(body);
         if (request == null) throw new IllegalArgumentException("JSON object is required");
         var factory = model.prepare(request);
         SseEmitter emitter = new SseEmitter(300_000L);

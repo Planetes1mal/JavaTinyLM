@@ -14,7 +14,7 @@ final class ChatScheduler implements AutoCloseable {
         void send(String event, Object data) throws IOException;
         void complete();
     }
-    record Token(Integer token_id, int index, String text) { }
+    record Token(Integer token_id, int index, String text, List<Generation.Candidate> candidates) { }
     record Stats(String request_id, Double first_token_ms, double tokens_per_second,
                  int queue_position, int generated_tokens) { }
     record Done(String reason, int generated_tokens) { }
@@ -116,7 +116,7 @@ final class ChatScheduler implements AutoCloseable {
                 if (job.cancelled) { finish(job, "cancelled"); continue; }
                 if (step.tokenId() != null) {
                     if (job.count == 0) job.firstToken = System.nanoTime();
-                    job.sink.send("token", new Token(step.tokenId(), job.count++, step.text()));
+                    job.sink.send("token", new Token(step.tokenId(), job.count++, step.text(), step.candidates()));
                 }
                 sendStats(job, 0);
                 if (job.cancelled) finish(job, "cancelled");
@@ -153,7 +153,7 @@ final class ChatScheduler implements AutoCloseable {
         release(job);
         try {
             if (job.ready) {
-                if (!tail.isEmpty()) job.sink.send("token", new Token(null, job.count, tail));
+                if (!tail.isEmpty()) job.sink.send("token", new Token(null, job.count, tail, List.of()));
                 job.sink.send("done", new Done(reason, job.count));
             }
             job.sink.complete();

@@ -9,12 +9,15 @@ import javatinylm.engine.json.JsonValue;
 
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.text.Normalizer;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -139,6 +142,14 @@ public final class Tokenizer {
         var buffer = new ByteArrayOutputStream();
         for (int id : ids) buffer.writeBytes(bytes(id));
         return Utf8Decoder.decode(buffer.toByteArray());
+    }
+
+    public String tokenPiece(int id) {
+        byte[] raw = bytes(id);
+        if (raw.length == 0) return "#" + id;
+        String text = Utf8Decoder.decode(raw);
+        return text.indexOf('\uFFFD') >= 0 && !Arrays.equals(raw, text.getBytes(StandardCharsets.UTF_8))
+                ? "0x" + HexFormat.of().withUpperCase().formatHex(raw) : text;
     }
 
     List<PreTokenizer.Piece> preTokenize(String text) {
