@@ -52,10 +52,6 @@
 
 .bubble { -fx-font-size: 14px; -fx-padding: 9 13; -fx-line-spacing: 2; }
 .bubble.user { -fx-background-color: -pane-accent; -fx-text-fill: white; -fx-background-radius: 14 14 4 14; }
-.bubble.assistant {
-    -fx-background-color: #E3E6EB, white; -fx-background-insets: 0, 1;
-    -fx-background-radius: 14 14 14 4, 13 13 13 3; -fx-text-fill: #1B2230;
-}
 .bubble.pending { -fx-background-radius: 14 14 14 4; }
 .bubble.pending.phase-waiting, .bubble.pending.phase-idle { -fx-background-color: #EFEBFF; -fx-text-fill: #5B47C9; }
 .bubble.pending.phase-queued { -fx-background-color: #FFF3D6; -fx-text-fill: #8A5A00; }
@@ -96,33 +92,6 @@
 .scroll-bar .thumb { -fx-background-color: #C9CED6; -fx-background-radius: 5; -fx-background-insets: 2; }
 .scroll-bar .increment-button, .scroll-bar .decrement-button { -fx-padding: 0; -fx-opacity: 0; }
 .scroll-bar .track { -fx-background-color: transparent; }
-
-.md-text { -fx-font-size: 14px; -fx-fill: #1B2230; }
-.md-bold { -fx-font-weight: bold; }
-.md-italic { -fx-font-family: "Helvetica Neue"; -fx-font-style: italic; }
-.md-paragraph, .md-heading, .md-quote, .md-cell { -fx-line-spacing: 2; }
-.md-heading .md-text { -fx-font-weight: bold; }
-.md-h1 .md-text { -fx-font-size: 18px; }
-.md-h2 .md-text { -fx-font-size: 16px; }
-.md-h3 .md-text { -fx-font-size: 15px; }
-.md-marker { -fx-text-fill: #687285; -fx-font-size: 14px; }
-.md-quote {
-    -fx-border-color: transparent transparent transparent #D5DAE1; -fx-border-width: 0 0 0 3; -fx-padding: 0 0 0 10;
-}
-.md-quote .md-text { -fx-fill: #5B6475; }
-.md-rule { -fx-min-height: 1; -fx-max-height: 1; -fx-background-color: #E3E6EB; }
-.md-inline-code {
-    -fx-font-family: "Menlo"; -fx-font-size: 12.5px; -fx-text-fill: #A3245A;
-    -fx-background-color: #EEF0F4; -fx-background-radius: 4; -fx-padding: 0 4;
-}
-.md-code-block {
-    -fx-font-family: "Menlo"; -fx-font-size: 12.5px; -fx-text-fill: #1B2230; -fx-padding: 8 10;
-    -fx-background-color: #E3E6EB, #F5F6F8; -fx-background-insets: 0, 1; -fx-background-radius: 8, 7;
-}
-.md-table { -fx-border-color: #E3E6EB; -fx-border-width: 1 0 0 1; }
-.md-cell { -fx-padding: 4 10; -fx-border-color: #E3E6EB; -fx-border-width: 0 1 1 0; }
-.md-head { -fx-background-color: #F5F6F8; }
-.md-head .md-text { -fx-font-weight: bold; }
 
 .button.sampling-button { -fx-background-color: #EDF3FF; -fx-text-fill: -pane-accent; -fx-padding: 6 12; }
 .button.sampling-button:hover { -fx-background-color: #E1EBFF; }
@@ -191,9 +160,6 @@
 .workspace .messages { -fx-spacing: 17; -fx-padding: 6 6 4 0; }
 .workspace .who { -fx-text-fill: -slate; -fx-font-size: 12px; }
 .workspace .bubble { -fx-font-size: 15px; -fx-padding: 12 16; }
-.workspace .bubble.assistant { -fx-background-color: -canvas; -fx-background-insets: 0; -fx-background-radius: 4 14 14 14; }
-.workspace .md-text { -fx-font-size: 15px; -fx-fill: -ink; }
-.workspace .md-paragraph { -fx-line-spacing: 4; }
 .workspace .copy, .workspace .empty { -fx-text-fill: -slate; -fx-font-size: 12px; }
 .workspace .empty { -fx-font-size: 16px; -fx-line-spacing: 6; }
 .workspace .turn-stats { -fx-spacing: 4; -fx-padding: 10 0 0 0; -fx-border-color: -rule transparent transparent transparent; }
@@ -244,3 +210,51 @@
 .workspace .sample-controls .text-field:disabled { -fx-text-fill: #495A75; }
 .workspace .candidate-section .sampling-title, .workspace .sample-controls .sampling-title { -fx-text-fill: -ink; }
 .workspace .inspector .token-prefix { -fx-text-fill: -ink; }
+
+.workspace .markdown {
+    -fx-spacing: 11; -fx-background-color: transparent; -fx-padding: 4 4 5 4;
+    -code-bg: #172335; -code-top: #223248; -code-fg: #EBF1F9;
+    -code-muted: #A9BBD2; -keyword: #D0B5FF; -type: #82D6FF; -literal: #98E8C3; -number: #FFD197;
+}
+.markdown .md-text { -fx-font-size: 15px; -fx-fill: -ink; }
+.md-bold, .md-heading .md-text, .md-head .md-text { -fx-font-weight: bold; }
+.md-italic { -fx-font-family: "Helvetica Neue"; -fx-font-style: italic; }
+.md-strike { -fx-strikethrough: true; }
+.md-paragraph, .md-heading { -fx-line-spacing: 4; }
+.markdown .md-h1 .md-text { -fx-font-size: 21px; }
+.markdown .md-h2 .md-text { -fx-font-size: 18px; }
+.markdown .md-h3 .md-text { -fx-font-size: 16px; }
+.md-item, .md-quote { -fx-spacing: 6; }
+.md-marker { -fx-text-fill: -pane-accent; -fx-font-size: 15px; -fx-font-weight: bold; -fx-alignment: top-right; -fx-pref-width: 18; }
+.md-quote {
+    -fx-padding: 8 12; -fx-background-color: -canvas; -fx-background-radius: 0 6 6 0;
+    -fx-border-color: transparent transparent transparent #88A8E7; -fx-border-width: 0 0 0 3;
+}
+.markdown .md-quote .md-text { -fx-fill: #435673; }
+.md-rule { -fx-min-height: 1; -fx-max-height: 1; -fx-background-color: -rule; }
+.markdown .md-inline-code { -fx-font-family: "Menlo"; -fx-font-size: 13px; -fx-fill: #9B2455; }
+.markdown .md-link { -fx-fill: #225ACA; -fx-underline: true; -fx-cursor: hand; }
+.markdown .md-link:hover, .markdown .md-link:focused { -fx-fill: #193C83; }
+.md-scroll, .md-scroll:focused, .md-scroll > .viewport {
+    -fx-background-color: transparent; -fx-background-insets: 0; -fx-padding: 0;
+}
+.md-scroll .scroll-bar:horizontal { -fx-pref-height: 11; -fx-background-color: transparent; }
+.md-table { -fx-border-color: #DAE2EE; -fx-border-width: 1 0 0 1; }
+.md-cell { -fx-padding: 8 11; -fx-line-spacing: 3; -fx-border-color: #DAE2EE; -fx-border-width: 0 1 1 0; }
+.md-head { -fx-background-color: #EAF0FA; }
+.md-body { -fx-background-color: white; }
+.md-even { -fx-background-color: #F7F9FC; }
+.markdown .md-cell .md-text { -fx-font-size: 14px; }
+.md-code-block { -fx-background-color: -code-bg; -fx-background-radius: 10; }
+.md-code-header { -fx-padding: 6 9 6 14; -fx-background-color: -code-top; -fx-background-radius: 10 10 0 0; }
+.md-language { -fx-font-size: 12px; -fx-font-weight: bold; -fx-text-fill: -code-fg; }
+.workspace .md-code-header .button.copy { -fx-text-fill: -code-fg; -fx-padding: 3 6; }
+.workspace .md-code-header .button.copy:hover { -fx-background-color: -code-bg; }
+.md-code-header .button.copy .copy-icon { -fx-fill: -code-muted; }
+.md-source { -fx-padding: 12 14 13 14; -fx-line-spacing: 5; }
+.md-source Text { -fx-font-family: "Menlo"; -fx-font-size: 13px; -fx-fill: -code-fg; }
+.md-source .java-note { -fx-fill: -code-muted; }
+.md-source .java-keyword { -fx-fill: -keyword; }
+.md-source .java-type { -fx-fill: -type; }
+.md-source .java-literal { -fx-fill: -literal; }
+.md-source .java-number { -fx-fill: -number; }

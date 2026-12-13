@@ -3,7 +3,6 @@ package javatinylm.client;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.TimeUnit;
-import javafx.animation.PauseTransition;
 import javafx.application.Application;
 import javafx.application.Platform;
 import javafx.geometry.Orientation;
@@ -17,18 +16,14 @@ import javafx.scene.control.ScrollPane;
 import javafx.scene.control.Separator;
 import javafx.scene.control.TextArea;
 import javafx.scene.control.TextField;
-import javafx.scene.input.Clipboard;
-import javafx.scene.input.ClipboardContent;
 import javafx.scene.input.KeyCode;
 import javafx.scene.layout.HBox;
 import javafx.scene.layout.Priority;
 import javafx.scene.layout.Region;
 import javafx.scene.layout.StackPane;
 import javafx.scene.layout.VBox;
-import javafx.scene.shape.SVGPath;
 import javafx.stage.Screen;
 import javafx.stage.Stage;
-import javafx.util.Duration;
 
 public final class ChatApp extends Application {
     private static final int MAX_NEW_TOKENS = envInt("JAVATINYLM_MAX_NEW_TOKENS", 256, 1, 1024);
@@ -162,10 +157,7 @@ public final class ChatApp extends Application {
         node.getStyleClass().add(phase);
     }
 
-    private static final class ChatPane {
-        private static final String COPY_ICON = "M5 1h7.5A1.5 1.5 0 0 1 14 2.5V10h-1.5V2.5H5z"
-                + "M3 4h6.5A1.5 1.5 0 0 1 11 5.5v7A1.5 1.5 0 0 1 9.5 14H3a1.5 1.5 0 0 1-1.5-1.5v-7A1.5 1.5 0 0 1 3 4z"
-                + "m0 1.5v7h6.5v-7z";
+    private final class ChatPane {
 
         private final ChatClient client = new ChatClient();
         private final SamplingPanel sampling;
@@ -398,17 +390,14 @@ public final class ChatApp extends Application {
 
         private void renderMessages() {
             List<ChatState.Shown> shown = state.shown();
-            boolean sameRoles = shown.size() == rows.size();
-            for (int i = 0; sameRoles && i < shown.size(); i++) {
-                sameRoles = shown.get(i).role().equals(rows.get(i).role);
+            int shared = 0;
+            while (shared < rows.size() && shared < shown.size()
+                    && rows.get(shared).role.equals(shown.get(shared).role())) shared++;
+            if (shared < rows.size()) {
+                messages.getChildren().remove(shared, rows.size());
+                rows.subList(shared, rows.size()).clear();
             }
-            if (!sameRoles) {
-                messages.getChildren().clear();
-                rows.clear();
-                for (ChatState.Shown message : shown) {
-                    addRow(message.role());
-                }
-            }
+            for (int i = shared; i < shown.size(); i++) addRow(shown.get(i).role());
             for (int i = 0; i < shown.size(); i++) {
                 ChatState.Shown message = shown.get(i);
                 Row row = rows.get(i);
@@ -417,7 +406,7 @@ public final class ChatApp extends Application {
                     if (row.bubble instanceof Label label) {
                         label.setText(message.text());
                     } else {
-                        ((VBox) row.bubble).getChildren().setAll(MarkdownView.render(message.text()));
+                        ((MarkdownView) row.bubble).update(message.text());
                     }
                 }
                 if (row.copy != null) {
@@ -432,7 +421,7 @@ public final class ChatApp extends Application {
         private void addRow(String role) {
             Region bubble;
             if (role.equals("assistant")) {
-                bubble = new VBox(6);
+                bubble = new MarkdownView(url -> getHostServices().showDocument(url));
             } else {
                 var label = new Label();
                 label.setWrapText(true);
@@ -441,9 +430,10 @@ public final class ChatApp extends Application {
             bubble.setMinHeight(Region.USE_PREF_SIZE);
             bubble.getStyleClass().addAll("bubble", role);
             bubble.maxWidthProperty().bind(scroll.widthProperty().multiply(role.equals("user") ? 0.72 : 0.86));
+            if (bubble instanceof MarkdownView) bubble.prefWidthProperty().bind(bubble.maxWidthProperty());
             var row = new Row(role, bubble);
             if (!role.equals("pending")) {
-                row.copy = copyButton(row);
+                row.copy = new CopyButton("Copy", () -> row.text);
             }
 
             if (role.equals("user")) {
@@ -475,25 +465,6 @@ public final class ChatApp extends Application {
                 scroll.setVvalue(scroll.getVmax());
                 adjustingScroll = false;
             }
-        }
-
-        private static Button copyButton(Row row) {
-            var icon = new SVGPath();
-            icon.setContent(COPY_ICON);
-            icon.getStyleClass().add("copy-icon");
-            var copy = new Button("Copy", icon);
-            copy.getStyleClass().add("copy");
-            copy.setFocusTraversable(false);
-            var reset = new PauseTransition(Duration.seconds(1.5));
-            reset.setOnFinished(finished -> copy.setText("Copy"));
-            copy.setOnAction(action -> {
-                var content = new ClipboardContent();
-                content.putString(row.text);
-                Clipboard.getSystemClipboard().setContent(content);
-                copy.setText("Copied");
-                reset.playFromStart();
-            });
-            return copy;
         }
     }
 }

@@ -1,204 +1,228 @@
 package javatinylm.client;
 
+import java.net.URI;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
+import java.util.function.Consumer;
+
+import javafx.geometry.Orientation;
 import javafx.geometry.Pos;
-import javafx.scene.Node;
+import javafx.scene.AccessibleRole;
 import javafx.scene.control.Label;
+import javafx.scene.control.ScrollPane;
+import javafx.scene.control.Tooltip;
+import javafx.scene.input.KeyCode;
+import javafx.scene.input.MouseButton;
+import javafx.scene.layout.ColumnConstraints;
 import javafx.scene.layout.GridPane;
 import javafx.scene.layout.HBox;
 import javafx.scene.layout.Priority;
 import javafx.scene.layout.Region;
-import javafx.scene.text.Text;
+import javafx.scene.layout.VBox;
+import javafx.scene.text.TextAlignment;
 import javafx.scene.text.TextFlow;
+import org.commonmark.ext.gfm.strikethrough.Strikethrough;
+import org.commonmark.ext.gfm.strikethrough.StrikethroughExtension;
+import org.commonmark.ext.gfm.tables.TableBlock;
+import org.commonmark.ext.gfm.tables.TableCell;
+import org.commonmark.ext.gfm.tables.TablesExtension;
+import org.commonmark.node.*;
+import org.commonmark.parser.IncludeSourceSpans;
+import org.commonmark.parser.Parser;
 
-final class MarkdownView {
-    private static final Pattern HEADING = Pattern.compile("(#{1,6})\\s+(.*)");
-    private static final Pattern RULE = Pattern.compile("(\\*{3,}|-{3,}|_{3,})\\s*");
-    private static final Pattern BULLET = Pattern.compile("(\\s*)[-*+]\\s+(.*)");
-    private static final Pattern NUMBERED = Pattern.compile("(\\s*)(\\d+)[.)]\\s+(.*)");
-    private static final Pattern TABLE_DIVIDER = Pattern.compile("\\|?\\s*:?-{2,}:?\\s*(\\|\\s*:?-{2,}:?\\s*)*\\|?\\s*");
+final class MarkdownView extends VBox {
+    private static final Parser PARSER = Parser.builder()
+            .extensions(List.of(TablesExtension.create(), StrikethroughExtension.create()))
+            .includeSourceSpans(IncludeSourceSpans.BLOCKS).build();
 
-    private MarkdownView() { }
+    private record BlockKey(Class<?> type, String source) { }
+    private final List<BlockKey> rendered = new ArrayList<>();
+    private final Consumer<String> openLink;
 
-    record Span(String text, boolean bold, boolean italic, boolean code) { }
+    MarkdownView(Consumer<String> openLink) {
+        this.openLink = openLink;
+        getStyleClass().add("markdown");
+        setMinWidth(0);
+    }
 
-    static List<Node> render(String markdown) {
-        var blocks = new ArrayList<Node>();
-        String[] lines = markdown.split("\n", -1);
-        var paragraph = new StringBuilder();
-        for (int i = 0; i < lines.length; i++) {
-            String line = lines[i];
-            String trimmed = line.strip();
-            Matcher match;
-            if (trimmed.startsWith("```")) {
-                flush(paragraph, blocks);
-                var code = new StringBuilder();
-                while (++i < lines.length && !lines[i].strip().startsWith("```")) {
-                    code.append(code.isEmpty() ? "" : "\n").append(lines[i]);
-                }
-                blocks.add(codeBlock(code.toString()));
-            } else if (trimmed.isEmpty()) {
-                flush(paragraph, blocks);
-            } else if ((match = HEADING.matcher(trimmed)).matches()) {
-                flush(paragraph, blocks);
-                blocks.add(flow(match.group(2), "md-heading", "md-h" + Math.min(match.group(1).length(), 3)));
-            } else if (RULE.matcher(trimmed).matches()) {
-                flush(paragraph, blocks);
-                var rule = new Region();
-                rule.getStyleClass().add("md-rule");
-                blocks.add(rule);
-            } else if ((match = BULLET.matcher(line)).matches()) {
-                flush(paragraph, blocks);
-                blocks.add(listItem(match.group(1).length(), "•", match.group(2)));
-            } else if ((match = NUMBERED.matcher(line)).matches()) {
-                flush(paragraph, blocks);
-                blocks.add(listItem(match.group(1).length(), match.group(2) + ".", match.group(3)));
-            } else if (trimmed.startsWith(">")) {
-                flush(paragraph, blocks);
-                blocks.add(flow(trimmed.substring(1).strip(), "md-quote"));
-            } else if (trimmed.startsWith("|")) {
-                flush(paragraph, blocks);
-                var rows = new ArrayList<String>();
-                for (; i < lines.length && lines[i].strip().startsWith("|"); i++) {
-                    rows.add(lines[i].strip());
-                }
-                i--;
-                blocks.add(table(rows));
-            } else {
-                paragraph.append(paragraph.isEmpty() ? "" : "\n").append(line);
+    static Node parse(String source) {
+        return PARSER.parse(source);
+    }
+
+    void update(String source) {
+        var document = parse(source);
+        boolean references = source.contains("]:");
+        int index = 0;
+        for (Node block = document.getFirstChild(); block != null; block = block.getNext()) {
+            if (block instanceof LinkReferenceDefinition) continue;
+            var spans = block.getSourceSpans();
+            int from = spans.isEmpty() ? 0 : spans.getFirst().getInputIndex();
+            int to = spans.isEmpty() ? source.length() : spans.getLast().getInputIndex() + spans.getLast().getLength();
+            var key = new BlockKey(block.getClass(), source.substring(from, to));
+            if (index == rendered.size()) {
+                rendered.add(key);
+                getChildren().add(block(block));
+            } else if (references || !key.equals(rendered.get(index))) {
+                rendered.set(index, key);
+                getChildren().set(index, block(block));
             }
+            index++;
         }
-        flush(paragraph, blocks);
-        return blocks;
+        if (index < rendered.size()) {
+            getChildren().remove(index, rendered.size());
+            rendered.subList(index, rendered.size()).clear();
+        }
     }
 
-    static List<Span> spans(String text) {
-        var out = new ArrayList<Span>();
-        parseInline(text, false, false, out);
-        return out;
-    }
-
-    private static void parseInline(String text, boolean bold, boolean italic, List<Span> out) {
-        var plain = new StringBuilder();
-        int i = 0;
-        while (i < text.length()) {
-            int end;
-            if (text.charAt(i) == '`' && (end = text.indexOf('`', i + 1)) > i + 1) {
-                addPlain(plain, bold, italic, out);
-                out.add(new Span(text.substring(i + 1, end), bold, italic, true));
-                i = end + 1;
-            } else if ((text.startsWith("**", i) || text.startsWith("__", i))
-                    && (end = text.indexOf(text.substring(i, i + 2), i + 2)) > i + 2) {
-                addPlain(plain, bold, italic, out);
-                parseInline(text.substring(i + 2, end), true, italic, out);
-                i = end + 2;
-            } else if (text.charAt(i) == '*' && i + 1 < text.length() && !Character.isWhitespace(text.charAt(i + 1))
-                    && (end = closingStar(text, i + 1)) > i + 1) {
-                addPlain(plain, bold, italic, out);
-                parseInline(text.substring(i + 1, end), bold, true, out);
-                i = end + 1;
-            } else if (text.charAt(i) == '[' && (end = text.indexOf("](", i)) > i
-                    && text.indexOf(')', end + 2) > end) {
-                addPlain(plain, bold, italic, out);
-                parseInline(text.substring(i + 1, end), bold, italic, out);
-                i = text.indexOf(')', end + 2) + 1;
-            } else {
-                plain.append(text.charAt(i++));
+    private Region block(Node node) {
+        return switch (node) {
+            case Heading h -> flow(h, "md-heading", "md-h" + Math.min(3, h.getLevel()));
+            case FencedCodeBlock code -> CodeBlockView.create(code.getInfo(), code.getLiteral());
+            case IndentedCodeBlock code -> CodeBlockView.create("", code.getLiteral());
+            case HtmlBlock html -> CodeBlockView.create("html", html.getLiteral());
+            case BlockQuote quote -> children(quote, "md-quote");
+            case ListBlock list -> list(list);
+            case TableBlock table -> table(table);
+            case ThematicBreak rule -> {
+                var line = new Region();
+                line.getStyleClass().add("md-rule");
+                yield line;
             }
-        }
-        addPlain(plain, bold, italic, out);
+            default -> flow(node, "md-paragraph");
+        };
     }
 
-    private static int closingStar(String text, int from) {
-        for (int j = from; j < text.length(); j++) {
-            char before = text.charAt(j - 1);
-            if (text.charAt(j) == '*' && !Character.isWhitespace(before) && before != '*'
-                    && (j + 1 >= text.length() || text.charAt(j + 1) != '*')) {
-                return j;
-            }
+    private VBox children(Node parent, String style) {
+        var group = new VBox();
+        group.setMinWidth(0);
+        group.getStyleClass().add(style);
+        for (Node child = parent.getFirstChild(); child != null; child = child.getNext()) {
+            if (!(child instanceof LinkReferenceDefinition)) group.getChildren().add(block(child));
         }
-        return -1;
+        return group;
     }
 
-    private static void addPlain(StringBuilder plain, boolean bold, boolean italic, List<Span> out) {
-        if (!plain.isEmpty()) {
-            out.add(new Span(plain.toString(), bold, italic, false));
-            plain.setLength(0);
+    private VBox list(ListBlock list) {
+        var items = new VBox(list.isTight() ? 5 : 10);
+        items.setMinWidth(0);
+        int number = list instanceof OrderedList ordered ? ordered.getMarkerStartNumber() : 0;
+        for (Node item = list.getFirstChild(); item != null; item = item.getNext()) {
+            var marker = new Label(list instanceof OrderedList ? number++ + "." : "•");
+            marker.setMinWidth(USE_PREF_SIZE);
+            marker.getStyleClass().add("md-marker");
+            var text = children(item, "md-item");
+            HBox.setHgrow(text, Priority.ALWAYS);
+            var row = new HBox(8, marker, text);
+            row.setAlignment(Pos.TOP_LEFT);
+            items.getChildren().add(row);
         }
+        return items;
     }
 
-    private static void flush(StringBuilder paragraph, List<Node> blocks) {
-        if (!paragraph.isEmpty()) {
-            blocks.add(flow(paragraph.toString(), "md-paragraph"));
-            paragraph.setLength(0);
-        }
+    private TextFlow flow(Node block, String... styles) {
+        var result = new TextFlow();
+        result.setMinWidth(0);
+        result.getStyleClass().addAll(styles);
+        inline(block, result, List.of(), null);
+        return result;
     }
 
-    private static TextFlow flow(String text, String... styleClasses) {
-        var flow = new TextFlow();
-        flow.getStyleClass().addAll(styleClasses);
-        for (Span span : spans(text)) {
-            if (span.code()) {
-                var code = new Label(span.text());
-                code.getStyleClass().add("md-inline-code");
-                flow.getChildren().add(code);
-            } else {
-                var run = new Text(span.text());
+    private void inline(Node parent, TextFlow flow, List<String> styles, String url) {
+        for (Node node = parent.getFirstChild(); node != null; node = node.getNext()) {
+            String literal = switch (node) {
+                case Text t -> t.getLiteral();
+                case Code c -> c.getLiteral();
+                case HtmlInline h -> h.getLiteral();
+                case SoftLineBreak soft -> " ";
+                case HardLineBreak hard -> "\n";
+                default -> null;
+            };
+            if (literal != null) {
+                var run = new javafx.scene.text.Text(literal);
                 run.getStyleClass().add("md-text");
-                if (span.bold()) {
-                    run.getStyleClass().add("md-bold");
-                }
-                if (span.italic()) {
-                    run.getStyleClass().add("md-italic");
-                }
+                run.getStyleClass().addAll(styles);
+                if (node instanceof Code) run.getStyleClass().add("md-inline-code");
+                if (url != null) link(run, url);
                 flow.getChildren().add(run);
+            } else if (node instanceof Link link) {
+                inline(node, flow, styles, webLink(link.getDestination()));
+            } else {
+                var nested = new ArrayList<>(styles);
+                if (node instanceof StrongEmphasis) nested.add("md-bold");
+                if (node instanceof Emphasis) nested.add("md-italic");
+                if (node instanceof Strikethrough) nested.add("md-strike");
+                inline(node, flow, nested, url);
             }
         }
-        return flow;
     }
 
-    private static Node listItem(int indent, String marker, String text) {
-        var mark = new Label(marker);
-        mark.getStyleClass().add("md-marker");
-        mark.setMinWidth(Region.USE_PREF_SIZE);
-        var body = flow(text, "md-paragraph");
-        HBox.setHgrow(body, Priority.ALWAYS);
-        var item = new HBox(6, mark, body);
-        item.setAlignment(Pos.TOP_LEFT);
-        item.getStyleClass().add("md-item");
-        item.setStyle("-fx-padding: 0 0 0 " + Math.min(indent, 8) * 8 + ";");
-        return item;
+    static String webLink(String destination) {
+        try {
+            URI target = URI.create(destination);
+            if (target.getHost() != null && ("https".equalsIgnoreCase(target.getScheme())
+                    || "http".equalsIgnoreCase(target.getScheme()))) return target.toASCIIString();
+        } catch (IllegalArgumentException invalid) {
+            return null;
+        }
+        return null;
     }
 
-    private static Node codeBlock(String code) {
-        var block = new Label(code);
-        block.setWrapText(true);
-        block.setMinHeight(Region.USE_PREF_SIZE);
-        block.setMaxWidth(Double.MAX_VALUE);
-        block.getStyleClass().add("md-code-block");
-        return block;
+    private void link(javafx.scene.text.Text run, String url) {
+        run.getStyleClass().add("md-link");
+        run.setAccessibleRole(AccessibleRole.HYPERLINK);
+        run.setFocusTraversable(true);
+        Tooltip.install(run, new Tooltip(url));
+        run.setOnMouseClicked(e -> {
+            if (e.getButton() == MouseButton.PRIMARY) openLink.accept(url);
+        });
+        run.setOnKeyPressed(e -> {
+            if (e.getCode() == KeyCode.ENTER) openLink.accept(url);
+        });
     }
 
-    private static Node table(List<String> rows) {
+    private Region table(TableBlock table) {
         var grid = new GridPane();
         grid.getStyleClass().add("md-table");
-        grid.setMaxWidth(Region.USE_PREF_SIZE);
-        int r = 0;
-        for (String row : rows) {
-            if (TABLE_DIVIDER.matcher(row).matches()) {
-                continue;
+        int rowIndex = 0;
+        for (Node part = table.getFirstChild(); part != null; part = part.getNext()) {
+            for (Node row = part.getFirstChild(); row != null; row = row.getNext()) {
+                int col = 0;
+                for (Node node = row.getFirstChild(); node != null; node = node.getNext()) {
+                    var cell = (TableCell) node;
+                    var value = flow(cell, "md-cell", cell.isHeader() ? "md-head" : rowIndex % 2 == 0 ? "md-even" : "md-body");
+                    if (cell.getAlignment() == TableCell.Alignment.RIGHT) value.setTextAlignment(TextAlignment.RIGHT);
+                    if (cell.getAlignment() == TableCell.Alignment.CENTER) value.setTextAlignment(TextAlignment.CENTER);
+                    grid.add(value, col++, rowIndex);
+                }
+                rowIndex++;
             }
-            String inner = row.substring(1, row.endsWith("|") && row.length() > 1 ? row.length() - 1 : row.length());
-            String[] cells = inner.split("\\|", -1);
-            for (int c = 0; c < cells.length; c++) {
-                var cell = flow(cells[c].strip(), "md-cell", r == 0 ? "md-head" : "md-body");
-                grid.add(cell, c, r);
-            }
-            r++;
         }
-        return grid;
+        int columns = grid.getColumnCount();
+        for (int i = 0; i < columns; i++) {
+            var column = new ColumnConstraints();
+            column.setPercentWidth(100.0 / columns);
+            grid.getColumnConstraints().add(column);
+        }
+        grid.setMinWidth(columns * 104);
+        return horizontalScroll(grid);
+    }
+
+    static ScrollPane horizontalScroll(Region content) {
+        var scroll = new ScrollPane(content) {
+            @Override public Orientation getContentBias() { return Orientation.HORIZONTAL; }
+
+            @Override protected double computePrefHeight(double width) {
+                double min = content.minWidth(-1);
+                double available = width < 0 ? content.prefWidth(-1) : width;
+                double height = content.prefHeight(Math.max(min, available));
+                return Math.ceil(height) + (available < min ? 12 : 0);
+            }
+        };
+        scroll.setFitToWidth(true);
+        scroll.setMinWidth(0);
+        scroll.setMinHeight(USE_PREF_SIZE);
+        scroll.setVbarPolicy(ScrollPane.ScrollBarPolicy.NEVER);
+        scroll.getStyleClass().add("md-scroll");
+        return scroll;
     }
 }
