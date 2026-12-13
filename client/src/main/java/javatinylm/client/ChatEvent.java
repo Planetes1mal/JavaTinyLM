@@ -19,7 +19,7 @@ sealed interface ChatEvent {
     }
 
     record Stats(String requestId, Double firstTokenMs, double tokensPerSecond, int queuePosition,
-                 int generatedTokens) implements ChatEvent { }
+                 int generatedTokens, int promptTokens, int reusedTokens) implements ChatEvent { }
 
     record Done(String reason, int generatedTokens) implements ChatEvent { }
 
@@ -39,7 +39,7 @@ sealed interface ChatEvent {
                 yield new Stats(o.getString("request_id"),
                         o.get("first_token_ms") instanceof JsonNumber ms ? ms.doubleValue() : null,
                         o.getNumber("tokens_per_second").doubleValue(), o.getInt("queue_position"),
-                        o.getInt("generated_tokens"));
+                        o.getInt("generated_tokens"), optionalInt(o, "prompt_tokens"), optionalInt(o, "reused_tokens"));
             }
             case "done" -> {
                 JsonObject o = object(record.data());
@@ -52,6 +52,10 @@ sealed interface ChatEvent {
 
     static boolean terminal(ChatEvent event) {
         return event instanceof Done || event instanceof ServerError || event instanceof Failure;
+    }
+
+    private static int optionalInt(JsonObject o, String key) {
+        return o.members().get(key) instanceof JsonNumber n ? n.intValueExact() : 0;
     }
 
     private static List<Candidate> candidates(JsonObject token) {

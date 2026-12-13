@@ -1,7 +1,6 @@
 package javatinylm.client;
 
 import javafx.geometry.Pos;
-import javafx.scene.Scene;
 import javafx.scene.control.Button;
 import javafx.scene.control.Label;
 import javafx.scene.control.OverrunStyle;
@@ -11,14 +10,11 @@ import javafx.scene.layout.HBox;
 import javafx.scene.layout.Priority;
 import javafx.scene.layout.Region;
 import javafx.scene.layout.VBox;
-import javafx.stage.Screen;
-import javafx.stage.Stage;
-import javafx.stage.Window;
 
 import java.util.ArrayList;
 import java.util.List;
 
-final class SamplingWindow {
+final class SamplingPanel {
     private final TextField temperature = new TextField("0");
     private final TextField topK = new TextField("0");
     private final TextField topP = new TextField("1");
@@ -37,14 +33,11 @@ final class SamplingWindow {
     private final List<ChatEvent.Token> tokens = new ArrayList<>();
     private final VBox controls;
     private final VBox root;
-    private final String title;
-    private Stage window;
     private boolean following = true;
     private boolean greedy;
     private int index;
 
-    SamplingWindow(String paneName, int limit) {
-        title = (paneName == null ? "JavaTinyLM" : paneName) + " — Sampling";
+    SamplingPanel(int limit) {
         maxTokens = new TextField(Integer.toString(limit));
         var greedy = new Button("Greedy");
         var sample = new Button("Sample");
@@ -55,7 +48,9 @@ final class SamplingWindow {
         var fields = line(field("Temperature", temperature), field("Top-K", topK), field("Top-P", topP),
                 field("Seed", seed), field("Max tokens", maxTokens));
         hint.getStyleClass().add("sampling-note");
+        hint.setWrapText(true);
         controls = new VBox(12, presets, fields, hint);
+        controls.getStyleClass().add("sample-controls");
         for (TextField input : List.of(temperature, topK, topP, seed, maxTokens)) {
             input.textProperty().addListener((obs, old, value) -> settings());
         }
@@ -70,6 +65,9 @@ final class SamplingWindow {
         context.getStyleClass().add("token-context");
         step.getStyleClass().add("step-number");
         slider.setBlockIncrement(1);
+        slider.setAccessibleText("Generated token position");
+        back.setAccessibleText("Previous token");
+        next.setAccessibleText("Next token");
         slider.setMaxWidth(Double.MAX_VALUE);
         HBox.setHgrow(slider, Priority.ALWAYS);
         slider.valueProperty().addListener((o, old, n) -> select((int) Math.round(n.doubleValue()) - 1));
@@ -78,10 +76,24 @@ final class SamplingWindow {
         latest.setOnAction(e -> select(tokens.size() - 1));
         var timeline = line(back, next, step, slider, latest);
         summary.getStyleClass().add("sampling-note");
+        summary.setWrapText(true);
         var candidates = new VBox(10, heading("Next token"), context, chart, timeline, summary);
+        candidates.setMinWidth(0);
+        candidates.widthProperty().addListener((o, old, width) -> {
+            chart.setWidth(Math.max(300, width.doubleValue() - candidates.getInsets().getLeft() - candidates.getInsets().getRight()));
+            draw();
+        });
         candidates.getStyleClass().add("candidate-section");
         root = new VBox(controls, candidates);
         root.getStyleClass().addAll("app", "sampling-window");
+        draw();
+    }
+
+    void compact(boolean compact) {
+        if (compact == root.getStyleClass().contains("compact-tools")) return;
+        if (compact) root.getStyleClass().add("compact-tools");
+        else root.getStyleClass().remove("compact-tools");
+        chart.setHeight(compact ? 200 : 258);
         draw();
     }
 
@@ -109,6 +121,7 @@ final class SamplingWindow {
         var label = new Label(caption);
         label.setLabelFor(input);
         var column = new VBox(5, label, input);
+        column.setMinWidth(0);
         HBox.setHgrow(column, Priority.ALWAYS);
         return column;
     }
@@ -135,26 +148,10 @@ final class SamplingWindow {
         }
     }
 
-    void show(Window owner) {
-        if (window == null) {
-            window = new Stage();
-            window.initOwner(owner);
-            window.setTitle(title);
-            window.setResizable(false);
-            var scene = new Scene(root);
-            scene.getStylesheets().add(ChatApp.class.getResource("chat.css").toExternalForm());
-            window.setScene(scene);
-            window.sizeToScene();
-            var bounds = Screen.getScreensForRectangle(owner.getX(), owner.getY(), owner.getWidth(), owner.getHeight())
-                    .getFirst().getVisualBounds();
-            double x = owner.getX() + owner.getWidth() + 8;
-            if (x + window.getWidth() > bounds.getMaxX()) x = owner.getX() - window.getWidth() - 8;
-            window.setX(Math.max(bounds.getMinX(), x));
-            window.setY(Math.max(bounds.getMinY(), Math.min(owner.getY(), bounds.getMaxY() - window.getHeight())));
-        }
-        window.show();
-        window.toFront();
-        draw();
+    VBox panel() {
+        root.setMinWidth(0);
+        root.setMaxWidth(600);
+        return root;
     }
 
     void begin(SamplingSettings settings) {
@@ -188,7 +185,7 @@ final class SamplingWindow {
         index = position;
         following = index == tokens.size() - 1;
         if (!slider.isValueChanging() && slider.getValue() != index + 1) slider.setValue(index + 1);
-        if (window != null && window.isShowing()) draw();
+        draw();
     }
 
     private void draw() {

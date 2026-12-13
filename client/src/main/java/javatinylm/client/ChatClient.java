@@ -17,6 +17,7 @@ import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.List;
+import java.util.UUID;
 import java.util.concurrent.CancellationException;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
@@ -24,15 +25,31 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Consumer;
 
 final class ChatClient {
+    private final String conversation = UUID.randomUUID().toString();
     private final HttpClient http = HttpClient.newBuilder().version(HttpClient.Version.HTTP_1_1)
             .connectTimeout(Duration.ofSeconds(3)).build();
 
-    Call start(String endpoint, List<Message> messages, SamplingSettings settings, Consumer<ChatEvent> listener) {
+    private static URI base(String endpoint) {
         URI base = URI.create(endpoint.strip());
         if (!("http".equals(base.getScheme()) || "https".equals(base.getScheme())) || base.getHost() == null) {
             throw new IllegalArgumentException("Endpoint must look like http://127.0.0.1:8080");
         }
+        return base;
+    }
+
+    CompletableFuture<JsonObject> metrics(String endpoint) {
+        var request = HttpRequest.newBuilder(base(endpoint).resolve("/api/metrics"))
+                .timeout(Duration.ofSeconds(3)).GET().build();
+        return http.sendAsync(request, HttpResponse.BodyHandlers.ofByteArray()).thenApply(result -> {
+            if (result.statusCode() != 200) throw new IllegalStateException("HTTP " + result.statusCode());
+            return Json.parse(result.body()).asObject();
+        });
+    }
+
+    Call start(String endpoint, List<Message> messages, SamplingSettings settings, Consumer<ChatEvent> listener) {
+        URI base = base(endpoint);
         HttpRequest request = HttpRequest.newBuilder(base.resolve("/api/chat"))
+                .header("X-Conversation-Id", conversation)
                 .header("Content-Type", "application/json").header("Accept", "text/event-stream")
                 .POST(HttpRequest.BodyPublishers.ofString(requestJson(messages, settings))).build();
         var call = new Call(base, http.sendAsync(request, HttpResponse.BodyHandlers.ofInputStream()), listener);

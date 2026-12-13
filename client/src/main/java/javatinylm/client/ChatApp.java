@@ -51,6 +51,7 @@ public final class ChatApp extends Application {
         stage.setMinHeight(520);
 
         if (dual) {
+            stage.setMinWidth(Math.min(1040, bounds.getWidth() - 28));
             ChatPane paneA = new ChatPane("Window A", "accent-a", System.getenv("JAVATINYLM_PROMPT_A"));
             ChatPane paneB = new ChatPane("Window B", "accent-b", System.getenv("JAVATINYLM_PROMPT_B"));
             panes.add(paneA);
@@ -62,6 +63,10 @@ public final class ChatApp extends Application {
             HBox.setHgrow(right, Priority.ALWAYS);
             left.setMaxWidth(Double.MAX_VALUE);
             right.setMaxWidth(Double.MAX_VALUE);
+            left.setMinWidth(0);
+            right.setMinWidth(0);
+            left.setPrefWidth(0);
+            right.setPrefWidth(0);
 
             var separator = new Separator(Orientation.VERTICAL);
             var root = new HBox(0, left, separator, right);
@@ -92,7 +97,8 @@ public final class ChatApp extends Application {
             stage.setY(bounds.getMinY() + gap);
             stage.setScene(styledScene(single.root(), width, height));
         } else {
-            stage.setScene(styledScene(single.root(), 720, 680));
+            stage.setScene(styledScene(single.root(), Math.min(1250, bounds.getWidth() - 48),
+                    Math.min(838, bounds.getHeight() - 64)));
         }
         stage.show();
         single.focusInput();
@@ -162,7 +168,9 @@ public final class ChatApp extends Application {
                 + "m0 1.5v7h6.5v-7z";
 
         private final ChatClient client = new ChatClient();
-        private final SamplingWindow sampling;
+        private final SamplingPanel sampling;
+        private final Workspace workspace;
+        private final Label reused = new Label();
         private final TextField endpoint = new TextField(
                 System.getenv().getOrDefault("JAVATINYLM_ENDPOINT", "http://127.0.0.1:8080"));
         private final Label status = new Label();
@@ -177,7 +185,6 @@ public final class ChatApp extends Application {
         private final Button send = new Button("Send");
         private final Button stop = new Button("Stop");
         private final List<Row> rows = new ArrayList<>();
-        private final VBox root;
         private ChatState state = ChatState.empty();
         private ChatClient.Call call;
         private boolean followBottom = true;
@@ -197,7 +204,7 @@ public final class ChatApp extends Application {
         }
 
         ChatPane(String heading, String accent, String initialPrompt) {
-            sampling = new SamplingWindow(heading, MAX_NEW_TOKENS);
+            sampling = new SamplingPanel(MAX_NEW_TOKENS);
             input.setWrapText(true);
             input.setPrefRowCount(2);
             input.setPromptText("Ask a question");
@@ -223,22 +230,17 @@ public final class ChatApp extends Application {
                 control.setMinWidth(Region.USE_PREF_SIZE);
             }
 
-            var title = new Label(heading != null && !heading.isBlank() ? heading : "JavaTinyLM");
+            String name = heading != null && !heading.isBlank() ? heading : "JavaTinyLM";
+            var title = new Label("Conversation");
             title.getStyleClass().add("title");
             var titleSpacer = new Region();
             HBox.setHgrow(titleSpacer, Priority.ALWAYS);
             var titleRow = new HBox(10, title, titleSpacer, status);
             titleRow.setAlignment(Pos.CENTER_LEFT);
-            var serverLabel = new Label("Server");
-            serverLabel.getStyleClass().add("field-label");
-            HBox.setHgrow(endpoint, Priority.ALWAYS);
-            var serverRow = new HBox(8, serverLabel, endpoint);
-            serverRow.setAlignment(Pos.CENTER_LEFT);
-            var header = new VBox(10, titleRow, serverRow);
-            header.getStyleClass().add("header");
 
             var tiles = new HBox(10, tile("FIRST TOKEN", firstToken), tile("RATE", rate),
                     tile("QUEUE", queue), tile("TOKENS", tokens));
+            tiles.getStyleClass().add("turn-stats");
 
             messages.getStyleClass().add("messages");
             scroll.setFitToWidth(true);
@@ -267,17 +269,20 @@ public final class ChatApp extends Application {
             HBox.setHgrow(actionSpacer, Priority.ALWAYS);
             var settings = new Button("Sampling");
             settings.getStyleClass().add("sampling-button");
-            settings.setOnAction(e -> sampling.show(root().getScene().getWindow()));
+            settings.setOnAction(e -> showSampling());
             var actions = new HBox(8, settings, hint, actionSpacer, stop, send);
             actions.setAlignment(Pos.CENTER_LEFT);
             var composer = new VBox(6, input, actions);
             composer.getStyleClass().add("composer");
 
-            var body = new VBox(12, tiles, conversation, composer);
+            var body = new VBox(12);
             body.getStyleClass().add("body");
             VBox.setVgrow(body, Priority.ALWAYS);
-            this.root = new VBox(header, body);
-            root.getStyleClass().addAll("pane", accent);
+            tiles.getChildren().add(tile("REUSED", reused));
+            titleRow.getStyleClass().add("chat-title");
+            body.getChildren().addAll(titleRow, conversation, tiles, composer);
+            workspace = new Workspace(name, client, endpoint, body, sampling, stop);
+            workspace.getStyleClass().addAll("pane", accent);
 
             if (initialPrompt != null && !initialPrompt.isBlank()) {
                 input.setText(initialPrompt);
@@ -286,7 +291,7 @@ public final class ChatApp extends Application {
         }
 
         VBox root() {
-            return root;
+            return workspace;
         }
 
         void focusInput() {
@@ -294,9 +299,14 @@ public final class ChatApp extends Application {
         }
 
         void close() {
+            workspace.close();
             if (call != null) {
                 call.stop().completeOnTimeout(null, 1, TimeUnit.SECONDS).join();
             }
+        }
+
+        private void showSampling() {
+            workspace.showSampling();
         }
 
         private static VBox tile(String caption, Label value) {
@@ -317,7 +327,7 @@ public final class ChatApp extends Application {
             }
             var settings = sampling.settings();
             if (settings == null) {
-                sampling.show(root.getScene().getWindow());
+                showSampling();
                 return;
             }
             sampling.begin(settings);
@@ -373,6 +383,8 @@ public final class ChatApp extends Application {
             rate.setText(stats.rate());
             queue.setText(stats.queue());
             tokens.setText(stats.tokens());
+            reused.setText(state.stats() == null || state.stats().promptTokens() == 0 ? "–"
+                    : state.stats().reusedTokens() + "/" + state.stats().promptTokens());
             queue.getStyleClass().remove("hot");
             if (state.queued()) {
                 queue.getStyleClass().add("hot");

@@ -31,16 +31,23 @@ final class CandidateChart extends Canvas {
     }
 
     void draw(ChatEvent.Token step, String previous, boolean greedy) {
+        double width = getWidth();
+        double left = width * 0.25;
+        double right = width * 0.36;
         g.clearRect(0, 0, getWidth(), getHeight());
         if (step == null) {
-            text("Send a message to see candidate tokens.", 252, 128, 14, DIM, TextAlignment.CENTER);
+            setAccessibleText("No token selected");
+            text("Send a message to see candidate tokens.", width / 2, 128, 12, DIM, TextAlignment.CENTER);
             return;
         }
-        text("TOKEN", 195, 16, 10, DIM, TextAlignment.LEFT);
-        text(greedy ? "MODEL" : "SAMPLING", 492, 16, 10, DIM, TextAlignment.RIGHT);
-        box(0, 114, 126, 44, INK);
-        text(shorten(previous, 13), 63, 140, 13, Color.WHITE, TextAlignment.CENTER);
-        double height = 222.0 / step.candidates().size();
+        var description = new StringBuilder("After ").append(previous);
+        text("TOKEN", right + 12, 16, 11, DIM, TextAlignment.LEFT);
+        text(greedy ? "MODEL" : "SAMPLING", width - 12, 16, 11, DIM, TextAlignment.RIGHT);
+        double center = (getHeight() + 14) / 2;
+        box(0, center - 22, left, 44, INK);
+        text(shorten(previous, (int) ((left - 16) / 8)), left / 2, center + 4, 13, Color.WHITE, TextAlignment.CENTER);
+        double height = (getHeight() - 36) / step.candidates().size();
+        double rowHeight = Math.min(30, height - 4);
         int i = 0;
         for (var c : step.candidates()) {
             double y = 25 + height * (i++ + 0.5);
@@ -50,14 +57,17 @@ final class CandidateChart extends Canvas {
             g.setStroke(chosen ? BLUE : FAINT);
             g.setLineWidth(1.5 + probability * 6);
             g.beginPath();
-            g.moveTo(126, 136);
-            g.bezierCurveTo(155, 136, 149, y, 184, y);
+            g.moveTo(left, center);
+            g.bezierCurveTo(left + 28, center, right - 28, y, right, y);
             g.stroke();
-            box(183, y - 15, 321, 30, chosen ? BLUE : ROW);
-            text(shorten(piece(c.text()), 15), 195, y + 4, 13, color, TextAlignment.LEFT);
-            if (chosen) text("✓", 415, y + 4, 14, color, TextAlignment.CENTER);
-            text(probability == 0 && !greedy ? "out" : percent(probability), 492, y + 4, 13, color, TextAlignment.RIGHT);
+            box(right, y - rowHeight / 2, width - right, rowHeight, chosen ? BLUE : ROW);
+            text(shorten(piece(c.text()), Math.min(15, (int) ((width - right - 100) / 9))), right + 12, y + 4, 13, color, TextAlignment.LEFT);
+            if (chosen) text("✓", width - 85, y + 4, 14, color, TextAlignment.CENTER);
+            String value = probability == 0 && !greedy ? "out" : percent(probability);
+            text(value, width - 12, y + 4, 13, color, TextAlignment.RIGHT);
+            description.append(chosen ? ", selected " : ", ").append(piece(c.text())).append(" ").append(value);
         }
+        setAccessibleText(description.toString());
     }
 
     private static String shorten(String text, int max) {
@@ -72,7 +82,7 @@ final class CandidateChart extends Canvas {
     private void text(String value, double x, double y, int size, Color color, TextAlignment align) {
         g.setFill(color);
         g.setTextAlign(align);
-        g.setFont(Font.font(size == 10 ? "System" : "Menlo", size == 10
+        g.setFont(Font.font(size == 11 ? "System" : "Menlo", size == 11
                 ? FontWeight.BOLD : FontWeight.NORMAL, size));
         g.fillText(value, x, y);
     }
