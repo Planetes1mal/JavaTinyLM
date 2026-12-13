@@ -1,103 +1,108 @@
 # JavaTinyLM
 
-JavaTinyLM runs the Qwen3-0.6B language model on the CPU with an inference engine written in plain Java.
-A Spring Boot server streams replies to several users at the same time, and a JavaFX client shows the chat.
-It is the final project for NYU CS-GY 6103, Introduction to Java, Fall 2026.
+JavaTinyLM runs Qwen3-0.6B on the CPU. The inference engine uses only the JDK. A Spring Boot server streams replies to multiple JavaFX clients.
+
+This is my final project for NYU CS-GY 6103, Introduction to Java, Fall 2026.
 
 ## After the presentation on Dec 10
 
-### Reference and scheduler tests
+### Inference and server
 
-Run the tests:
+The server trims older turns from long prompts while the client keeps the full chat history. The engine reuses the KV cache across turns and skips unnecessary output layer calculations.
 
-```bash
-./mvnw -q test
-```
+Each reply now streams on a separate virtual thread.
 
-The tests compare tokenization, the forward pass, and greedy generation with Hugging Face Transformers.
-They also check streaming, Stop, and the request queue on the server.
+### Tests
 
-To regenerate the Hugging Face reference values, run:
-
-```bash
-python3 -m venv .venv
-.venv/bin/pip install torch==2.15.0 transformers==5.27.0
-.venv/bin/python scripts/hf-reference.py
-rm -rf .venv
-```
+New tests compare the engine's output with Hugging Face Transformers and cover streaming, cancellation, request queues, and cache reuse.
 
 ### Client interface
 
-The client shows each message in a bubble.
-It renders the Markdown in replies as headings, bold text, lists, tables, and code blocks.
-A status badge shows the state of the request.
-Four tiles show the time to the first token, the generation rate, the queue position, and the token count.
-A **Copy** button puts a message on the clipboard.
-New text scrolls the view down only while you are at the bottom of the chat.
+The chat, sampling controls, and [server monitor](screenshots/server-monitor.png) now share one window. The client renders Markdown as replies arrive and highlights Java code.
+
+The client supports Top-K and Top-P sampling. A chart shows candidate tokens and their probabilities at each step.
 
 | Before | After |
 | --- | --- |
-| ![The chat window before the redesign](screenshots/client-before.png) | ![The chat window after the redesign](screenshots/client-after.png) |
+| ![The chat window before the redesign](screenshots/client-before.png) | ![The chat window after the redesign](screenshots/chat-sampling.png) |
 
 ## Requirements
 
 - JDK 25
-- Bash, curl, and shasum
+- Bash, `curl`, and `shasum`
 - About 3 GB of free memory
 
-The project is tested on macOS.
+I tested the project on macOS.
 
-## Getting started
+## Start a chat
 
-1. Download the model weights:
+1. Download the model weights and verify the files.
 
 	```bash
 	scripts/download-models.sh
 	```
 
-2. Start the server, and wait until the log prints `Started ServerApplication`:
+2. Start the server.
 
 	```bash
 	scripts/run-server.sh
 	```
 
-3. In another terminal, start the client:
+3. Wait for `Started ServerApplication` in the log.
+4. Open another terminal in the project directory and start the client.
 
 	```bash
 	scripts/run-client.sh
 	```
 
-4. Type a question and click **Send**. To end a reply early, click **Stop**.
+5. Type a question and click **Send**. Click **Stop** to end the reply early.
 
-To open two chat panes in one window, run `JAVATINYLM_DUAL_WINDOW=1 scripts/run-client.sh`.
+## Try the request queue
 
-## Demonstrate the queue and Stop
+1. Restart the server with one generation slot.
 
-1. Restart the server with one generation slot: `scripts/run-server.sh --javatinylm.max-active=1`.
-2. Open two chat panes: `JAVATINYLM_DUAL_WINDOW=1 scripts/run-client.sh`.
-3. In Window A, ask the model to count from 1 to 500.
-4. While Window A answers, send a question in Window B. Window B waits in the queue.
-5. Click **Stop** in Window A. Window B starts to answer.
+	```bash
+	scripts/run-server.sh --javatinylm.max-active=1
+	```
+
+2. In another terminal, start the client with two chat panes.
+
+	```bash
+	JAVATINYLM_DUAL_WINDOW=1 scripts/run-client.sh
+	```
+
+3. In **Window A**, ask the model to count from 1 to 500.
+4. While **Window A** answers, send a question in **Window B**. It waits in the queue.
+5. Click **Stop** in **Window A**. **Window B** starts to answer.
+
+## Run the tests
+
+After downloading the weights, run the tests from the project directory.
+
+```bash
+./mvnw -q test
+```
+
+The engine tests compare tokenization, forward pass scores, and greedy output with saved results from Hugging Face Transformers. Server tests cover streaming, cancellation, long conversations, cache reuse, and slow clients. Client tests cover chat state and Markdown rendering.
+
+### Regenerate the reference data
+
+This optional step overwrites [`qwen3-reference.json`](engine/src/test/resources/javatinylm/engine/qwen3-reference.json). The Java tests use the checked-in file and run without Python.
+
+```bash
+python3 -m venv target/reference-env
+target/reference-env/bin/pip install torch==2.15.0 transformers==5.27.0
+target/reference-env/bin/python scripts/hf-reference.py
+```
 
 ## Advanced Java concepts
 
-- **GUI.** A JavaFX chat client.
-- **Networking.** HTTP and Server-Sent Events between the client and the server.
-- **Multithreading.** Parallel math in the engine, a scheduler thread on the server, and background reads in the client.
-- **Spring Framework.** A Spring Boot web server.
-
-## Project structure
-
-```
-JavaTinyLM/
-├── engine/        Inference engine
-├── server/        Spring Boot server
-├── client/        JavaFX client
-├── models/        Model files
-├── screenshots/   Screenshots for this README
-└── scripts/       Download, run, and test scripts
-```
+| Module | Implementation |
+| --- | --- |
+| [`engine`](engine/) | A worker pool splits matrix calculations across CPU threads. |
+| [`server`](server/) | Spring Boot handles HTTP requests. A scheduler gives each active conversation one turn per round. |
+| [`client`](client/) | The client reads Server-Sent Events in the background and updates the chat on the JavaFX application thread. |
 
 ## Model license
 
-The Qwen team releases Qwen3-0.6B under the Apache License 2.0.
+The Qwen team releases Qwen3-0.6B under the [Apache License 2.0](models/Qwen3-0.6B/LICENSE).
