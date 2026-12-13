@@ -22,6 +22,8 @@ import java.nio.file.Path;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.UUID;
+import java.util.concurrent.atomic.AtomicLong;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
@@ -103,6 +105,49 @@ class ChatApiIntegrationTest {
             assertEquals(1.0, token.candidates().stream().mapToDouble(Generation.Candidate::probability).sum());
             assertEquals(1, stream.next("done", ChatScheduler.Done.class).generated_tokens());
         }
+    }
+
+    @Test
+    void reusesOnlyAnExactConversationPrefixAndLimitsIdleMemory() throws Exception {
+        var id = UUID.randomUUID();
+        var initial = post(List.of(QUESTION), 2);
+        var request = HttpRequest.newBuilder(initial, (name, value) -> true).header("X-Conversation-Id", id.toString()).build();
+        try (var first = open(request)) {
+            assertEquals(0, first.next("stats", ChatScheduler.Stats.class).reused_tokens());
+            first.next("done", ChatScheduler.Done.class);
+        }
+        var history = List.of(QUESTION, new Message("assistant", "Paris"), new Message("user", "In which country?"));
+        var follow = post(history, 1);
+        ChatScheduler.Token selected;
+        try (var warm = open(HttpRequest.newBuilder(follow, (name, value) -> true)
+                .header("X-Conversation-Id", id.toString()).build())) {
+            var stats = warm.next("stats", ChatScheduler.Stats.class);
+            assertTrue(stats.reused_tokens() > 0 && stats.reused_tokens() < stats.prompt_tokens());
+            selected = warm.next("token", ChatScheduler.Token.class);
+            warm.next("done", ChatScheduler.Done.class);
+        }
+        try (var cold = open(HttpRequest.newBuilder(follow, (name, value) -> true)
+                .header("X-Conversation-Id", UUID.randomUUID().toString()).build())) {
+            assertEquals(0, cold.next("stats", ChatScheduler.Stats.class).reused_tokens());
+            assertEquals(selected, cold.next("token", ChatScheduler.Token.class));
+            cold.next("done", ChatScheduler.Done.class);
+        }
+        var response = client.send(HttpRequest.newBuilder(chat.resolve("/api/metrics")).GET().build(), BodyHandlers.ofString());
+        var metrics = json.readValue(response.body(), ChatApi.Metrics.class);
+        assertTrue(metrics.load().reused_tokens() > 0);
+        assertTrue(metrics.cache().bytes() > 0);
+        assertFalse(response.body().contains(id.toString()));
+        assertFalse(response.body().contains("Paris"));
+
+        var session = server.getBean(TurnCache.class).take(id);
+        var clock = new AtomicLong();
+        var pool = new TurnCache(session.cache().bytes(), Duration.ofSeconds(2), clock::get);
+        pool.save(id, session);
+        pool.save(UUID.randomUUID(), session);
+        assertNull(pool.take(id));
+        assertEquals(1, pool.usage().entries());
+        clock.set(Duration.ofSeconds(2).toNanos());
+        assertEquals(0, pool.usage().bytes());
     }
 
     @Test

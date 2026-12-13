@@ -41,6 +41,33 @@ public final class InferenceSession {
         return cache;
     }
 
+    public int reusePrefix(InferenceSession previous, int[] prompt) {
+        if (previous.transformer != transformer || previous.cache == null || cache == null)
+            throw new IllegalArgumentException("Both sessions must cache the same transformer");
+        if (prompt.length == 0 || prompt.length > maxContext)
+            throw new IllegalArgumentException("Prompt must fit the new session");
+        acquire();
+        try {
+            if (length != 0) throw new IllegalStateException("Prefix reuse requires a fresh session");
+            previous.acquire();
+            try {
+                int limit = Math.min(previous.length, prompt.length - 1);
+                int matched = 0;
+                while (matched < limit && previous.history[matched] == prompt[matched]) matched++;
+                if (matched > 0) {
+                    cache.copyPrefix(previous.cache, matched);
+                    System.arraycopy(prompt, 0, history, 0, matched);
+                    length = matched;
+                }
+                return matched;
+            } finally {
+                previous.busy.set(false);
+            }
+        } finally {
+            busy.set(false);
+        }
+    }
+
     public float[] feed(int[] tokens) {
         return feed(tokens, null);
     }

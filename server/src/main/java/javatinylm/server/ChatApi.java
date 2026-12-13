@@ -22,6 +22,7 @@ import tools.jackson.databind.ObjectReader;
 import tools.jackson.databind.json.JsonMapper;
 import java.io.IOException;
 import java.util.Map;
+import java.util.UUID;
 
 @RestController
 final class ChatApi {
@@ -30,10 +31,14 @@ final class ChatApi {
     private final EngineModel model;
     private final ChatScheduler scheduler;
     private final ObjectReader requests;
+    private final TurnCache cache;
+    private final int threads;
 
-    ChatApi(EngineModel model, ChatScheduler scheduler, JsonMapper json) {
+    ChatApi(EngineModel model, ChatScheduler scheduler, JsonMapper json, TurnCache cache, ServerApplication.Settings settings) {
         this.model = model;
         this.scheduler = scheduler;
+        this.cache = cache;
+        threads = settings.threads();
         requests = json.readerFor(ChatRequest.class).without(DeserializationFeature.ACCEPT_FLOAT_AS_INT);
     }
 
@@ -44,24 +49,37 @@ final class ChatApi {
         if (body.length > MAX_BODY) throw new IllegalArgumentException("JSON body exceeds 65536 bytes");
         ChatRequest request = requests.readValue(body);
         if (request == null) throw new IllegalArgumentException("JSON object is required");
-        var factory = model.prepare(request);
+        String conversation = servletRequest.getHeader("X-Conversation-Id");
+        var factory = model.prepare(request, conversation == null ? null : UUID.fromString(conversation));
         SseEmitter emitter = new SseEmitter(300_000L);
-        String id = scheduler.submit(factory, new ChatScheduler.Sink() {
+        var writer = new StreamWriter(new ChatScheduler.Sink() {
             @Override public void send(String event, Object data) throws IOException {
                 try { emitter.send(SseEmitter.event().name(event).data(data, MediaType.APPLICATION_JSON)); }
                 catch (IllegalStateException exception) { throw new IOException("Stream already closed", exception); }
             }
             @Override public void complete() { emitter.complete(); }
-        });
-        emitter.onCompletion(() -> scheduler.cancel(id));
-        emitter.onTimeout(() -> scheduler.cancel(id));
-        emitter.onError(error -> scheduler.cancel(id));
+        }, 64);
+        String id = scheduler.submit(factory, writer);
+        writer.start(() -> scheduler.cancel(id));
+        Runnable disconnect = () -> {
+            writer.abort();
+            scheduler.cancel(id);
+        };
+        emitter.onCompletion(disconnect);
+        emitter.onTimeout(disconnect);
+        emitter.onError(error -> disconnect.run());
         servletRequest.setAttribute(REQUEST_ID, id);
         return ResponseEntity.ok().header("X-Request-Id", id).header("Cache-Control", "no-cache")
                 .header("X-Accel-Buffering", "no").body(emitter);
     }
 
     @GetMapping("/api/status") ChatScheduler.Status status() { return scheduler.status(); }
+
+    record Metrics(String model, int threads, TurnCache.Usage cache, ChatScheduler.Metrics load) { }
+
+    @GetMapping("/api/metrics") Metrics metrics() {
+        return new Metrics(model.name(), threads, cache.usage(), scheduler.metrics());
+    }
 
     @DeleteMapping("/api/chat/{requestId}") ResponseEntity<Void> cancel(@PathVariable("requestId") String requestId) {
         return ResponseEntity.status(scheduler.cancel(requestId) ? HttpStatus.NO_CONTENT : HttpStatus.NOT_FOUND).build();

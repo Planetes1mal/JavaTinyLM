@@ -113,6 +113,25 @@ class ModelReferenceTest {
     }
 
     @Test
+    void reuseStopsAtDivergenceAndRecomputesTheLastPromptPosition() {
+        int[] ids = Reference.ints(reference.getObject("forward").getArray("ids"));
+        var first = new InferenceSession(transformer, true, ids.length);
+        float[] full = first.feed(ids);
+        var repeat = new InferenceSession(transformer, true, 32);
+        assertEquals(ids.length - 1, repeat.reusePrefix(first, ids));
+        assertArrayEquals(full, repeat.step(ids[ids.length - 1]));
+        int[] edited = ids.clone();
+        edited[2] = ids[0];
+        var next = new InferenceSession(transformer, true, 16);
+        assertEquals(2, next.reusePrefix(first, edited));
+        float[] result = next.feed(Arrays.copyOfRange(edited, 2, edited.length));
+        assertArrayEquals(new InferenceSession(transformer, true, 16).feed(edited), result);
+        assertArrayEquals(ids, first.tokens());
+        next.reset();
+        assertEquals(0, next.reusePrefix(first, new int[]{ids[1], ids[2]}));
+    }
+
+    @Test
     void greedyGenerationMatchesHuggingFace() {
         JsonObject generation = reference.getObject("generation");
         int[] prompt = template.encode(tokenizer, Reference.messages(generation.getArray("messages")), true);

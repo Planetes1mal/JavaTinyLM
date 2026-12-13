@@ -10,6 +10,10 @@ interface Generation extends AutoCloseable {
         }
     }
     Step advance();
+    default int promptTokens() { return 0; }
+    default int reusedTokens() { return 0; }
+    default long cacheBytes() { return 0; }
+    default void retain() { }
     String finish();
     @Override void close();
 }

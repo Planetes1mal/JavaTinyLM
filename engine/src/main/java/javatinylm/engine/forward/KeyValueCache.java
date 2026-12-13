@@ -59,6 +59,17 @@ public final class KeyValueCache {
         length = 0;
     }
 
+    void copyPrefix(KeyValueCache source, int positions) {
+        int size = positions * headDim;
+        for (int layer = 0; layer < layers; layer++) {
+            for (int head = 0; head < kvHeads; head++) {
+                System.arraycopy(source.keys[layer][head], 0, keys[layer][head], 0, size);
+                System.arraycopy(source.values[layer][head], 0, values[layer][head], 0, size);
+            }
+        }
+        length = positions;
+    }
+
     public long bytes() {
         return bytesPerPosition(layers, kvHeads, headDim) * maxPositions;
     }

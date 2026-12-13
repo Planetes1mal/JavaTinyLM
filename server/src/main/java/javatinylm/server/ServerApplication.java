@@ -5,10 +5,14 @@ import org.springframework.boot.autoconfigure.SpringBootApplication;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.scheduling.annotation.EnableScheduling;
 import java.io.IOException;
 import java.nio.file.Path;
+import java.time.Duration;
 
 @SpringBootApplication
+@EnableScheduling
 @EnableConfigurationProperties(ServerApplication.Settings.class)
 public class ServerApplication {
     public static void main(String[] args) { SpringApplication.run(ServerApplication.class, args); }
@@ -21,7 +25,13 @@ public class ServerApplication {
         }
     }
 
-    @Bean EngineModel engineModel(Settings settings) throws IOException { return new EngineModel(settings); }
+    @Bean TurnCache turnCache(@Value("${javatinylm.cache-mib}") long mib,
+                              @Value("${javatinylm.cache-ttl}") Duration lifetime) {
+        return new TurnCache(Math.multiplyExact(mib, 1L << 20), lifetime, System::nanoTime);
+    }
+    @Bean EngineModel engineModel(Settings settings, TurnCache cache) throws IOException {
+        return new EngineModel(settings, cache);
+    }
     @Bean ChatScheduler chatScheduler(EngineModel model, Settings settings) {
         return new ChatScheduler(model.name(), settings.maxActive(), settings.queueCapacity(), true);
     }

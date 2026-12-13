@@ -13,6 +13,7 @@ import javatinylm.engine.tokenizer.Tokenizer;
 import javatinylm.engine.weights.ModelWeights;
 import java.io.IOException;
 import java.util.Set;
+import java.util.UUID;
 import java.util.function.Supplier;
 
 final class EngineModel implements AutoCloseable {
@@ -23,8 +24,10 @@ final class EngineModel implements AutoCloseable {
     private final ChatTemplate template;
     private final Set<Integer> eos;
     private final String name;
+    private final TurnCache cache;
 
-    EngineModel(ServerApplication.Settings settings) throws IOException {
+    EngineModel(ServerApplication.Settings settings, TurnCache cache) throws IOException {
+        this.cache = cache;
         var path = settings.modelPath();
         name = path.getFileName().toString();
         tokenizer = Tokenizer.load(path.resolve("tokenizer.json"));
@@ -46,11 +49,11 @@ final class EngineModel implements AutoCloseable {
 
     String name() { return name; }
 
-    Supplier<Generation> prepare(ChatRequest request) {
+    Supplier<Generation> prepare(ChatRequest request, UUID conversation) {
         if (request.top_k() > weights.config().vocabSize())
             throw new IllegalArgumentException("top_k exceeds the vocabulary size");
         int[] prompt = request.prompt(template, tokenizer, transformer.maxPositions());
-        return () -> new Run(prompt, request);
+        return () -> new Run(prompt, request, conversation);
     }
 
     private final class Run implements Generation {
@@ -58,15 +61,20 @@ final class EngineModel implements AutoCloseable {
         private final StreamingDecoder decoder = new StreamingDecoder(tokenizer);
         private final Sampler sampler;
         private final int[] prompt;
-        private final int limit, candidateCount;
+        private final int limit, candidateCount, reused;
+        private final UUID conversation;
         private int fed, generated, previous;
 
-        Run(int[] prompt, ChatRequest request) {
+        Run(int[] prompt, ChatRequest request, UUID conversation) {
+            this.conversation = conversation;
             this.prompt = prompt;
             limit = request.max_new_tokens();
             candidateCount = request.include_candidates() ? 5 : 0;
             session = new InferenceSession(transformer, true,
                     Math.min(transformer.maxPositions(), prompt.length + limit));
+            var last = conversation == null ? null : cache.take(conversation);
+            reused = last == null ? 0 : session.reusePrefix(last, prompt);
+            fed = reused;
             sampler = request.temperature() == 0 ? new GreedySampler()
                     : new TemperatureSampler(request.temperature(), request.seed(), request.top_k(), request.top_p());
         }
@@ -85,6 +93,12 @@ final class EngineModel implements AutoCloseable {
             var candidates = sample.candidates().stream().map(c -> new Candidate(c.tokenId(),
                     tokenizer.tokenPiece(c.tokenId()), c.modelProbability(), c.probability())).toList();
             return new Step(previous, decoder.push(previous), reason, candidates);
+        }
+        @Override public int promptTokens() { return prompt.length; }
+        @Override public int reusedTokens() { return reused; }
+        @Override public long cacheBytes() { return session.cache().bytes(); }
+        @Override public void retain() {
+            if (conversation != null) cache.save(conversation, session);
         }
         @Override public String finish() { return decoder.finish(); }
         @Override public void close() { session = null; }
