@@ -97,11 +97,22 @@ target/reference-env/bin/python scripts/hf-reference.py
 
 ## Advanced Java concepts
 
-| Module | Implementation |
-| --- | --- |
-| [`engine`](engine/) | A worker pool splits matrix calculations across CPU threads. |
-| [`server`](server/) | Spring Boot handles HTTP requests. A scheduler gives each active conversation one turn per round. |
-| [`client`](client/) | The client reads Server-Sent Events in the background and updates the chat on the JavaFX application thread. |
+- **GUI.** The JavaFX client shows the chat, token candidates, and server metrics.
+- **Networking.** The client sends prompts over HTTP and receives replies through Server-Sent Events.
+- **Multithreading.** A worker pool runs matrix calculations in parallel. The server uses a separate virtual thread for each reply.
+- **Spring Framework.** Spring Boot provides endpoints for chat, cancellation, and server metrics.
+
+## Project structure
+
+```
+JavaTinyLM/
+├── engine/        Inference engine
+├── server/        Spring Boot server
+├── client/        JavaFX client
+├── models/        Model files
+├── screenshots/   Screenshots for this README
+└── scripts/       Download, run, and test scripts
+```
 
 ## Model license
 
